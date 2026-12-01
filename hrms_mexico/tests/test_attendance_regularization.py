@@ -229,22 +229,13 @@ class TestAttendanceRegularization(IntegrationTestCase):
 		)
 		self.assertRaises(frappe.ValidationError, doc.insert)
 
-	def test_rectification_is_independent_document(self):
+	def test_confirmed_summary_cannot_be_rectified(self):
+		# ADR-0009: un periodo confirmado es definitivo; `create_rectification` queda deshabilitado.
 		v1 = self._confirmed_summary()
-		# Regularización aprobada después del cierre.
-		self._attendance_request(minutos=480)
-		# Rectificación = documento NUEVO e independiente; el original no se toca.
-		v2_name = v1.create_rectification()
-		v2 = frappe.get_doc("MX Attendance Summary", v2_name)
-		v2.flags.as_of = "2026-03-12 08:00:00"
-		v2.save()  # reconstruye con la regularización vigente
-		v2.submit()
-
-		# Original intacto y confirmado.
+		self.assertRaises(frappe.ValidationError, v1.create_rectification)
 		self.assertEqual(frappe.db.get_value("MX Attendance Summary", v1.name, "docstatus"), 1)
-		self.assertNotEqual(v2.name, v1.name)
-		self.assertEqual(v2.rectifica_a, v1.name)
-		# Ambas versiones conservan su detalle/evidencia.
-		self.assertTrue(len(frappe.get_doc("MX Attendance Summary", v1.name).days) >= 1)
-		row2 = next(d for d in v2.days if str(d.date) == DAY)
-		self.assertEqual(row2.computed_hours, 8.0)  # la rectificación refleja la regularización
+
+	def test_no_regularization_on_closed_date(self):
+		# ADR-0009: no se admite regularizar una fecha ya consolidada en un resumen definitivo.
+		self._confirmed_summary()  # cierra DAY para el empleado
+		self.assertRaises(frappe.ValidationError, self._attendance_request, minutos=480)

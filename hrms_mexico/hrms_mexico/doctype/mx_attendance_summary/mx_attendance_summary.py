@@ -40,34 +40,62 @@ _DEFAULT_CALC_TYPE = "Every Valid Check-in and Check-out"
 class MXAttendanceSummary(Document):
 	def validate(self):
 		self._block_amend()
-		self._validate_rectification()
+		self._block_rectification()
 		self._validate_period()
 		# El snapshot solo se (re)construye mientras el documento está en borrador.
 		if self.docstatus == 0:
 			self.build()
 
-	def _validate_rectification(self):
-		"""La referencia de rectificación debe ser inequívoca: a un resumen confirmado existente, distinto."""
-		if not self.rectifica_a:
-			return
-		if self.rectifica_a == self.name:
-			frappe.throw(_("Una rectificación no puede referenciarse a sí misma."), title=_("Rectificación"))
-		target = frappe.db.get_value("MX Attendance Summary", self.rectifica_a, "docstatus")
-		if target is None:
-			frappe.throw(_("El resumen que se rectifica no existe."), title=_("Rectificación"))
-		if target != 1:
+	def _block_rectification(self):
+		"""ADR-0009: un periodo confirmado es DEFINITIVO y NO se rectifica. Se impide crear un resumen
+		de rectificación (campo `rectifica_a`), coherente con la inmutabilidad del periodo cerrado."""
+		if self.get("rectifica_a"):
 			frappe.throw(
-				_("Solo se rectifica un resumen confirmado (docstatus=1)."), title=_("Rectificación")
+				_(
+					"Un resumen definitivo no se rectifica: el periodo confirmado es evidencia inmutable"
+					" (ADR-0009). No se admite generar una versión rectificada que lo sustituya."
+				),
+				title=_("Rectificación no permitida"),
+			)
+
+	def before_submit(self):
+		"""Validación previa al cierre (§5): no cerrar con incidencias pendientes o jornadas abiertas."""
+		pendientes = frappe.get_all(
+			"Attendance Request",
+			filters={
+				"employee": self.employee,
+				"docstatus": 0,
+				"from_date": ("<=", self.period_end),
+				"to_date": (">=", self.period_start),
+			},
+			pluck="name",
+		)
+		if pendientes:
+			frappe.throw(
+				_(
+					"No se puede cerrar el periodo: hay solicitudes de asistencia pendientes de"
+					" aprobación que lo afectan: {0}. Resuélvalas antes de confirmar."
+				).format(", ".join(pendientes)),
+				title=_("Incidencias pendientes"),
+			)
+		abiertas = [str(d.date) for d in self.days if d.day_status == "Abierta"]
+		if abiertas:
+			frappe.throw(
+				_(
+					"No se puede cerrar el periodo: hay jornadas abiertas (turno aún sin cerrar) en {0}."
+					" Espere el cierre del turno o regularícelas antes de confirmar."
+				).format(", ".join(abiertas)),
+				title=_("Jornadas abiertas"),
 			)
 
 	def _block_amend(self):
-		"""El resumen confirmado es evidencia: no se enmienda (amend). La rectificación es un documento
-		NUEVO e independiente (ver `create_rectification`); el original conserva docstatus=1."""
+		"""El resumen confirmado es evidencia: no se enmienda (amend). ADR-0009: un periodo confirmado
+		es definitivo y tampoco se rectifica."""
 		if self.get("amended_from"):
 			frappe.throw(
 				_(
-					"El resumen de jornada no admite enmienda (amend). Genere una rectificación: un documento"
-					" nuevo e independiente que referencia al anterior, el cual se conserva intacto."
+					"El resumen de jornada no admite enmienda (amend). Un periodo confirmado es definitivo"
+					" (ADR-0009): no se cancela, enmienda ni rectifica."
 				),
 				title=_("Enmienda no permitida"),
 			)
@@ -85,26 +113,17 @@ class MXAttendanceSummary(Document):
 
 	@frappe.whitelist()
 	def create_rectification(self):
-		"""Crea un resumen NUEVO e independiente (borrador) que rectifica a este, sin tocar el original.
+		"""Deshabilitado (ADR-0009): un periodo confirmado es DEFINITIVO y no se rectifica.
 
-		El nuevo documento referencia al anterior vía `rectifica_a`; reconstruye su detalle con la
-		información vigente (p. ej. regularizaciones aprobadas). El original conserva su `docstatus=1`,
-		su contenido y su evidencia.
-		"""
-		if self.docstatus != 1:
-			frappe.throw(_("Solo se rectifica un resumen confirmado."), title=_("Rectificación"))
-		nuevo = frappe.get_doc(
-			{
-				"doctype": "MX Attendance Summary",
-				"employee": self.employee,
-				"period_start": self.period_start,
-				"period_end": self.period_end,
-				"shift_type": self.shift_type,
-				"rectifica_a": self.name,
-			}
+		Se conserva el método para rechazar explícitamente cualquier invocación (API/legado) en lugar
+		de crear una versión rectificada. El resumen confirmado es evidencia inmutable."""
+		frappe.throw(
+			_(
+				"Los periodos confirmados son definitivos y no se rectifican (ADR-0009). El resumen"
+				" definitivo permanece intacto; no se genera una versión que lo sustituya."
+			),
+			title=_("Rectificación no permitida"),
 		)
-		nuevo.insert()
-		return nuevo.name
 
 	def _validate_period(self):
 		if not (self.period_start and self.period_end):

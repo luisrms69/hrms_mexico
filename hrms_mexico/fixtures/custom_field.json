@@ -69,5 +69,49 @@
   "name": "Attendance Request-custom_mx_autorizador",
   "options": "User",
   "read_only": 1
+ },
+ {
+  "description": "Solicitud original que esta rectificación reemplaza (solo antes del cierre). La original se conserva intacta y aprobada.",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "Attendance Request",
+  "fieldname": "custom_mx_rectifica_a",
+  "fieldtype": "Link",
+  "insert_after": "custom_mx_autorizador",
+  "label": "Rectifica a (solicitud)",
+  "module": "HRMS Mexico",
+  "name": "Attendance Request-custom_mx_rectifica_a",
+  "no_copy": 1,
+  "options": "Attendance Request",
+  "read_only": 1
+ },
+ {
+  "description": "Usuario que autorizó la rectificación. Se registra automáticamente al aprobar.",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "Attendance Request",
+  "fieldname": "custom_mx_rectificado_por",
+  "fieldtype": "Link",
+  "insert_after": "custom_mx_rectifica_a",
+  "label": "Rectificado por",
+  "module": "HRMS Mexico",
+  "name": "Attendance Request-custom_mx_rectificado_por",
+  "no_copy": 1,
+  "options": "User",
+  "read_only": 1
+ },
+ {
+  "allow_on_submit": 1,
+  "description": "Motivo obligatorio al cancelar manualmente una asistencia (antes del cierre). Queda en el historial (Version/Comment).",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "Attendance",
+  "fieldname": "custom_mx_motivo_cancelacion",
+  "fieldtype": "Small Text",
+  "insert_after": "attendance_date",
+  "label": "Motivo de cancelación (MX)",
+  "module": "HRMS Mexico",
+  "name": "Attendance-custom_mx_motivo_cancelacion",
+  "no_copy": 1
  }
 ]

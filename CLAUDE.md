@@ -19,13 +19,15 @@
 
 | Site | Bench | Propósito | Notas |
 |---|---|---|---|
-| `proposals-acti.dev` | frappe-bench-v16 | Desarrollo activo | Features, migrate, export-fixtures |
+| `proposals-acti.dev` | frappe-bench-v16 | Desarrollo activo | Features, migrate |
 | `test-hrms_mexico.localhost` | frappe-bench-v16 | Tests unitarios | Solo para `bench run-tests` — nunca modificar manualmente |
 
 **Reglas de uso:**
 - `bench migrate` → siempre con `--site`. Nunca sin site en bench compartido.
 - `bench run-tests` → siempre `test-hrms_mexico.localhost` — nunca en el site de desarrollo.
-- `bench export-fixtures` → `proposals-acti.dev`
+- `bench export-fixtures` → **prohibido por defecto**: el fixture JSON versionado es la fuente de verdad
+  (no regenerar desde una BD); solo con autorización excepcional y expresa. Ver política global
+  "FIXTURES Y OPERACIONES DESTRUCTIVAS" en `frappe-infrastructure/.claude/CLAUDE.md`.
 
 > **Nota:** `proposals-acti.dev` es un site de desarrollo compartido del bench. Otras apps
 > instaladas en él **no** son dependencias de `hrms_mexico` (ver sección Dependencias).
@@ -37,7 +39,6 @@ Ver contexto global en `frappe-infrastructure/.claude/CLAUDE.md`.
 **Comandos frecuentes (bench v16):**
 ```bash
 bench --site proposals-acti.dev migrate
-bench --site proposals-acti.dev export-fixtures --app hrms_mexico
 bench --site test-hrms_mexico.localhost run-tests --app hrms_mexico
 bench build --app hrms_mexico
 ```
@@ -106,7 +107,7 @@ bench --site test-hrms_mexico.localhost run-tests --app hrms_mexico
 ### Antes de cada PR
 
 - [ ] Linters pasados
-- [ ] Fixtures exportados si hubo cambios de Custom Fields, Roles, Workspaces
+- [ ] Fixtures versionados íntegros y consistentes (sin regenerarlos desde una BD; `export-fixtures` solo con autorización excepcional y expresa — ver política global en `frappe-infrastructure/.claude/CLAUDE.md`)
 - [ ] Patch creado si hay cambios de esquema — **requiere autorización explícita**
 - [ ] `bench --site proposals-acti.dev migrate` limpio
 - [ ] `/doc-review` corrido (estándar documental del ecosistema)

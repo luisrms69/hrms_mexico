@@ -1,7 +1,13 @@
 # ADR-0005: Correcciones vía `Attendance Request` (una fecha por solicitud)
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto
+**Status:** Propuesto · **matizado por [[0009-cierre-definitivo-no-rectificable]]**
+
+> **Actualización (2026-11-29, ADR-0009):** el `cancel`/`amend` de `Attendance` contemplado en **R4**
+> (extras por salida omitida) **no aplica a periodos cerrados**: un periodo confirmado es inmutable.
+> Antes del cierre, las correcciones se tramitan por `Attendance Request` (incluida la **rectificación**
+> como nueva solicitud ligada a la original, `custom_mx_rectifica_a`), sin cancelar ni enmendar
+> asistencias de periodos ya cerrados.
 
 ## Contexto
 
