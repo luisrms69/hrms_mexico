@@ -7,6 +7,11 @@
  "engine": "InnoDB",
  "field_order": [
   "company",
+  "section_periodicidad",
+  "periodicidad",
+  "dia_inicio_semana",
+  "section_conservacion",
+  "conservacion_worm_activa",
   "section_alertas",
   "alerta_activa",
   "tolerancia_minutos",
@@ -37,6 +42,42 @@
    "options": "Company",
    "reqd": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "section_periodicidad",
+   "fieldtype": "Section Break",
+   "label": "Periodicidad del documento de asistencia"
+  },
+  {
+   "default": "Quincenal",
+   "description": "Determina el periodo PROPUESTO al generar nuevos resúmenes. Quincenal = 1–15 y 16–fin de mes; Mensual = 1–fin de mes. No modifica periodos históricos ni confirmados (ADR-0009).",
+   "fieldname": "periodicidad",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Periodicidad",
+   "options": "Semanal\nQuincenal\nMensual",
+   "reqd": 1
+  },
+  {
+   "default": "Lunes",
+   "depends_on": "eval:doc.periodicidad=='Semanal'",
+   "description": "Día en que inicia la semana (solo periodicidad Semanal).",
+   "fieldname": "dia_inicio_semana",
+   "fieldtype": "Select",
+   "label": "Día de inicio de semana",
+   "options": "Lunes\nMartes\nMiércoles\nJueves\nViernes\nSábado\nDomingo"
+  },
+  {
+   "fieldname": "section_conservacion",
+   "fieldtype": "Section Break",
+   "label": "Conservación del expediente (WORM)"
+  },
+  {
+   "default": "0",
+   "description": "Conservación WORM de PRODUCCIÓN (Backblaze B2 Object Lock Compliance). Desactivada = modo de prueba local (archivo privado de Frappe, SIN WORM). Activarla sin un backend WORM configurado y verificado BLOQUEA el acuse: la conservación definitiva no se declara en falso (ADR-0010).",
+   "fieldname": "conservacion_worm_activa",
+   "fieldtype": "Check",
+   "label": "Conservación WORM activa (producción)"
   },
   {
    "fieldname": "section_alertas",

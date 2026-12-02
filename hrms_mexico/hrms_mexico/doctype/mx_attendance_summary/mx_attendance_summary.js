@@ -13,4 +13,20 @@ frappe.ui.form.on("MX Attendance Summary", {
 		// ADR-0009: un periodo confirmado es definitivo y NO se rectifica. No se expone acción de
 		// rectificación sobre un resumen ya confirmado.
 	},
+
+	// Bloque 5: al elegir empresa en un resumen NUEVO, propone el periodo según la periodicidad
+	// configurada (sin tocar resúmenes existentes ni confirmados). Solo rellena campos vacíos.
+	company(frm) {
+		if (!frm.is_new() || !frm.doc.company) return;
+		if (frm.doc.period_start || frm.doc.period_end) return;
+		frappe.call({
+			method: "hrms_mexico.periods.get_proposed_period",
+			args: { company: frm.doc.company },
+			callback: (r) => {
+				if (!r.message) return;
+				frm.set_value("period_start", r.message.period_start);
+				frm.set_value("period_end", r.message.period_end);
+			},
+		});
+	},
 });

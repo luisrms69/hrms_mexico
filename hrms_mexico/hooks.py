@@ -156,8 +156,19 @@ required_apps = ["erpnext", "hrms"]
 # }
 
 # ADR-0002 — el rol Employee no puede `write`/`delete` marcajes originales (conserva `create`).
+# ADR-0006 — aislamiento del acuse: cada empleado solo ve/accede a sus propios acuses.
+# Bloque 5 — aislamiento del documento individual: el empleado solo lee su propio MX Attendance Summary.
 has_permission = {
 	"Employee Checkin": "hrms_mexico.overrides.employee_checkin.has_permission",
+	"MX Attendance Acknowledgement": "hrms_mexico.overrides.acknowledgement.has_permission",
+	"MX Attendance Summary": "hrms_mexico.overrides.summary.has_permission",
+}
+
+# ADR-0006 — filtra las listas/consultas de acuses al empleado autenticado (RR. HH./admin ven todos).
+# Bloque 5 — filtra el documento individual al empleado autenticado (RR. HH./admin ven todos).
+permission_query_conditions = {
+	"MX Attendance Acknowledgement": "hrms_mexico.overrides.acknowledgement.get_permission_query_conditions",
+	"MX Attendance Summary": "hrms_mexico.overrides.summary.get_permission_query_conditions",
 }
 
 # Fixtures versionados — Property Setters de inmutabilidad (set_only_once) del marcaje original

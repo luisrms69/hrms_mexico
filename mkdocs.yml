@@ -34,6 +34,7 @@ nav:
     - ADR-0007 Cumplimiento normativo MX: adr/0007-cumplimiento-normativo-mx.md
     - ADR-0008 Criptografía fuera de alcance: adr/0008-criptografia-fuera-de-alcance-inicial.md
     - ADR-0009 Cierre definitivo (no rectificable): adr/0009-cierre-definitivo-no-rectificable.md
+    - ADR-0010 Firma electrónica simple reforzada: adr/0010-firma-electronica-simple-reforzada.md
 
 theme:
   name: material
