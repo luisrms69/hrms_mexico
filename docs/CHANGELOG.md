@@ -1,5 +1,23 @@
 # Changelog — hrms_mexico
 
+## [0.6.1] — 2026-12-03 — hotfix: alta de Check-in del propio empleado
+
+### Fixed
+- **Employee Checkin — alta bloqueada por el hook de permisos.** `overrides/employee_checkin.has_permission`
+  devolvía `None` para `create`/`read`; Frappe interpreta un retorno *falsy* de un hook de controlador
+  como **denegación** (`has_controller_permissions`), por lo que el rol `Employee` no podía registrar su
+  marcaje desde la PWA `/hrms` («Not allowed via controller permission check»). Ahora el hook devuelve
+  `True` donde no debe vetar (el permiso lo concede el DocPerm nativo) y `False` solo donde bloquea.
+
+### Changed
+- **No suplantación en el alta del marcaje:** el rol `Employee` solo puede crear marcajes de su **propio**
+  empleado (el DocPerm nativo concede `create` sin `if_owner`; el hook cierra ese hueco). `write`/`delete`
+  del empleado siguen bloqueados y la inmutabilidad de evidencia (`protect_evidence`/`block_delete`) intacta.
+
+### Added
+- Pruebas de regresión end-to-end (alta propia IN/OUT, bloqueo de alta ajena, bloqueo de modificación/
+  borrado) y corrección del test que validaba el contrato equivocado del hook (`None`).
+
 ## [0.6.0] — 2026-12-03 — política de permisos (ADR-0011)
 
 ### Changed
