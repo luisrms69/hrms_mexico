@@ -1,6 +1,6 @@
 # Changelog — hrms_mexico
 
-## [Sin publicar] — bloque 5
+## [0.5.0] — 2026-12-02 — bloque 5
 
 ### Added
 - **Documento individual de asistencia:** PDF definitivo del `MX Attendance Summary` confirmado
