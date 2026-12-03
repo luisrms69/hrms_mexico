@@ -17,7 +17,6 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import format_date, getdate
-
 from hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool import (
 	mark_employee_attendance as _native_mark_employee_attendance,
 )

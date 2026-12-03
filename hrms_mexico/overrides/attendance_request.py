@@ -20,7 +20,6 @@ subclase, **sin** modificar el core ni los `Employee Checkin`:
 import frappe
 from frappe import _
 from frappe.utils import add_days, date_diff, format_date, getdate
-
 from hrms.hr.doctype.attendance_request.attendance_request import AttendanceRequest
 
 from hrms_mexico.overrides.attendance import periodo_cerrado
