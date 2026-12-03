@@ -25,23 +25,22 @@ from frappe import _
 
 from hrms_mexico import otp
 
-_PRIVILEGED = {"System Manager", "HR Manager", "HR User", "Administrator"}
-
-
-def _is_privileged(user):
-	return user == "Administrator" or bool(_PRIVILEGED & set(frappe.get_roles(user)))
-
 
 def _employee_of(user):
 	return frappe.db.get_value("Employee", {"user_id": user}, "name")
 
 
 def _assert_owner(summary_doc, user):
-	"""El trabajador solo opera sobre su propio resumen; privilegiados (RR. HH./admin) sin restricción."""
-	if _is_privileged(user):
-		return
-	if _employee_of(user) != summary_doc.employee:
-		frappe.throw(_("Solo puede firmar su propio documento de asistencia."), frappe.PermissionError)
+	"""Solo el PROPIO trabajador opera sobre su resumen para firmar/solicitar OTP.
+
+	Prohibición ABSOLUTA de suplantación (D1): NO hay excepción por rol — ni RR. HH. ni System
+	Manager ni Administrator pueden firmar ni pedir OTP en nombre de otro. El acuse/firma es un acto
+	personal del empleado vinculado por `user_id`."""
+	if not user or _employee_of(user) != summary_doc.employee:
+		frappe.throw(
+			_("Solo el propio trabajador puede firmar/solicitar su documento (sin suplantación)."),
+			frappe.PermissionError,
+		)
 
 
 def _otp_scope(user, summary):

@@ -19,8 +19,6 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import now_datetime
 
-_PRIVILEGED = {"System Manager", "Administrator"}
-
 
 class MXAttendanceAcknowledgement(Document):
 	def validate(self):
@@ -101,13 +99,17 @@ class MXAttendanceAcknowledgement(Document):
 	def _validate_sin_suplantacion(self):
 		"""El acuse se atribuye al empleado autenticado; nadie acusa en nombre de otro.
 
-		Excepción acotada: System Manager/Administrator (alta/pruebas/soporte)."""
-		if _PRIVILEGED & set(frappe.get_roles(frappe.session.user)):
-			return
+		Prohibición ABSOLUTA de suplantación (D1): no hay excepción por rol — aplica incluso a
+		System Manager y Administrator. Solo el usuario vinculado al empleado del acuse puede
+		registrarlo. (La visibilidad de lectura para RR. HH. se gobierna aparte en
+		`overrides/acknowledgement.py`; eso NO habilita crear acuses ajenos.)"""
 		emp_user = frappe.db.get_value("Employee", self.employee, "user_id")
-		if emp_user != frappe.session.user:
+		if not emp_user or emp_user != frappe.session.user:
 			frappe.throw(
-				_("El acuse solo puede registrarlo el propio empleado (sin suplantación)."),
+				_(
+					"El acuse solo puede registrarlo el propio empleado vinculado a su usuario"
+					" (sin suplantación, sin excepción por rol)."
+				),
 				title=_("Acuse"),
 			)
 

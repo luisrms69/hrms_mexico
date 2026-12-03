@@ -12,6 +12,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from hrms_mexico.overrides import acknowledgement as ack_perm
+from hrms_mexico.tests.utils import as_user, ensure_employee_user
 
 DAY = "2026-07-06"  # lunes
 NEXT = "2026-07-07"
@@ -115,17 +116,20 @@ class TestMXAttendanceAcknowledgement(IntegrationTestCase):
 		return s
 
 	def _acuse(self, summary, resultado="Conforme", submit=True, **kw):
-		doc = frappe.get_doc(
-			{
-				"doctype": "MX Attendance Acknowledgement",
-				"mx_attendance_summary": summary.name,
-				"resultado": resultado,
-				**kw,
-			}
-		)
-		doc.insert(ignore_permissions=True)
-		if submit:
-			doc.submit()
+		# D1: el acuse lo crea el PROPIO trabajador (sin suplantación). Se ejecuta como su usuario.
+		user = ensure_employee_user(summary.employee)
+		with as_user(user):
+			doc = frappe.get_doc(
+				{
+					"doctype": "MX Attendance Acknowledgement",
+					"mx_attendance_summary": summary.name,
+					"resultado": resultado,
+					**kw,
+				}
+			)
+			doc.insert(ignore_permissions=True)
+			if submit:
+				doc.submit()
 		return doc
 
 	# ----------------------------------------------------------------- casos
@@ -134,7 +138,8 @@ class TestMXAttendanceAcknowledgement(IntegrationTestCase):
 		a = self._acuse(s, "Conforme")
 		self.assertEqual(a.docstatus, 1)
 		self.assertEqual(a.employee, self.employee)
-		self.assertEqual(a.usuario, frappe.session.user)
+		# D1: el acuse lo registra el PROPIO trabajador → `usuario` = usuario vinculado al empleado.
+		self.assertEqual(a.usuario, frappe.db.get_value("Employee", self.employee, "user_id"))
 		self.assertTrue(a.fecha_acuse)
 		self.assertTrue(a.resumen_version)  # versión mostrada del resumen
 

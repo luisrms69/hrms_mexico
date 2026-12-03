@@ -249,6 +249,14 @@ doc_events = {
 	"Leave Application": {
 		"before_cancel": "hrms_mexico.overrides.leave_application.block_cancel_if_closed",
 	},
+	# Política de permisos v0.5.0 — inmutabilidad de borrado (a prueba de Administrator) de la
+	# configuración MX y de las alertas F01 (los DocPerm no atan a Administrator; ver mx_config).
+	"MX Attendance Settings": {
+		"on_trash": "hrms_mexico.overrides.mx_config.block_settings_delete",
+	},
+	"MX Attendance Alert": {
+		"on_trash": "hrms_mexico.overrides.mx_config.block_alert_delete",
+	},
 }
 
 # Override de clase (soportado) — subclase de Attendance Request que relaja el solape SOLO para

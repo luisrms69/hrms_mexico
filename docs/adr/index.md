@@ -16,3 +16,4 @@ Cada ADR documenta **una** decisión y tiene su propio `Status`
 | [0008](0008-criptografia-fuera-de-alcance-inicial.md) | Criptografía fuera de alcance inicial | Propuesto |
 | [0009](0009-cierre-definitivo-no-rectificable.md) | Cierre definitivo — periodo inmutable y no rectificable | Aceptado |
 | [0010](0010-firma-electronica-simple-reforzada.md) | Firma electrónica simple reforzada (OTP + PDF + hash) | Aceptado · entrega OTP pendiente de canal |
+| [0011](0011-matriz-permisos.md) | Matriz de permisos (política aprobada) | Aceptado |
