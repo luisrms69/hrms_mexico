@@ -1,5 +1,20 @@
 # Changelog — hrms_mexico
 
+## [0.6.0] — 2026-12-03 — política de permisos (ADR-0011)
+
+### Changed
+- **Matriz de permisos aprobada (ADR-0011)** de los DocTypes propios: Settings/Alert sin `delete` +
+  HR User lectura; `MX Attendance Summary` sin `submit` para HR User (prepara, no confirma el cierre);
+  `MX Attendance Acknowledgement` con System Manager en solo lectura.
+- **No suplantación ABSOLUTA del acuse (D1):** sin excepción por rol (ni System Manager ni Administrator).
+- `acknowledgement.has_permission` no veta `create` (lo gobierna el DocPerm del rol Employee; la propiedad
+  la impone la validación) — corrige el bloqueo del alta del propio empleado.
+- `periods.get_proposed_period` restringido a roles RR. HH. + control por Company.
+
+### Added
+- Guards `on_trash` (a prueba de Administrator) de `MX Attendance Settings` y `MX Attendance Alert`.
+- Pruebas de autorización (positivas/negativas, multi-rol) y aserción de la matriz.
+
 ## [0.5.0] — 2026-12-02 — bloque 5
 
 ### Added
