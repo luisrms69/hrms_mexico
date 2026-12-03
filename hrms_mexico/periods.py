@@ -67,7 +67,7 @@ def propose_period(company, reference_date=None):
 
 
 @frappe.whitelist()
-def get_proposed_period(company, reference_date=None):
+def get_proposed_period(company: str, reference_date: str | None = None):
 	"""Envoltura whitelisted para prefijar el periodo en el formulario de un nuevo resumen."""
 	start, end = propose_period(company, reference_date)
 	s = _settings(company)
