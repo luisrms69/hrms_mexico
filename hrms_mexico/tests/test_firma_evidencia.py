@@ -14,6 +14,7 @@ from frappe.tests import IntegrationTestCase
 
 from hrms_mexico import documento, firma, otp
 from hrms_mexico.overrides import summary as summary_perm
+from hrms_mexico.tests.utils import as_user, ensure_employee_user
 
 DAY = "2026-07-06"  # lunes
 NEXT = "2026-07-07"
@@ -114,15 +115,17 @@ class TestFirmaEvidencia(IntegrationTestCase):
 
 	def test_acuse_desk_conserva_evidencia(self):
 		s = self._confirmed_summary()
-		a = frappe.get_doc(
-			{
-				"doctype": "MX Attendance Acknowledgement",
-				"mx_attendance_summary": s.name,
-				"resultado": "Conforme",
-			}
-		)
-		a.insert(ignore_permissions=True)
-		a.submit()
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			a = frappe.get_doc(
+				{
+					"doctype": "MX Attendance Acknowledgement",
+					"mx_attendance_summary": s.name,
+					"resultado": "Conforme",
+				}
+			)
+			a.insert(ignore_permissions=True)
+			a.submit()
 		self.assertEqual(a.firma_tipo, "Simple (Desk)")
 		self.assertEqual(len(a.hash_documento), 64)
 		self.assertTrue(a.documento)  # PDF adjunto
@@ -138,9 +141,11 @@ class TestFirmaEvidencia(IntegrationTestCase):
 	# --------------------------------------------------------------- firma reforzada (OTP)
 	def test_registrar_acuse_con_otp_valido(self):
 		s = self._confirmed_summary()
-		scope = f"{frappe.session.user}:{s.name}"
-		code = otp.generate(scope)
-		name = firma.registrar_acuse(s.name, "Conforme", otp_code=code)
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			scope = f"{user}:{s.name}"
+			code = otp.generate(scope)
+			name = firma.registrar_acuse(s.name, "Conforme", otp_code=code)
 		a = frappe.get_doc("MX Attendance Acknowledgement", name)
 		self.assertEqual(a.firma_tipo, "Simple reforzada (OTP)")
 		self.assertTrue(a.otp_validado)
@@ -148,20 +153,32 @@ class TestFirmaEvidencia(IntegrationTestCase):
 
 	def test_registrar_acuse_con_otp_invalido_falla(self):
 		s = self._confirmed_summary()
-		self.assertRaises(
-			frappe.ValidationError, firma.registrar_acuse, s.name, "Conforme", otp_code="000000"
-		)
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			self.assertRaises(
+				frappe.ValidationError, firma.registrar_acuse, s.name, "Conforme", otp_code="000000"
+			)
+
+	def test_registrar_acuse_ajeno_bloqueado(self):
+		# D1: un tercero (no el dueño) no puede registrar el acuse (sin suplantación).
+		s = self._confirmed_summary()
+		otro = _ensure_employee(f"MXF-x {frappe.generate_hash(length=6)}", self.company)
+		intruso = ensure_employee_user(otro)
+		with as_user(intruso):
+			self.assertRaises(frappe.PermissionError, firma.registrar_acuse, s.name, "Conforme")
 
 	def test_inconforme_requiere_observaciones(self):
 		s = self._confirmed_summary()
-		a = frappe.get_doc(
-			{
-				"doctype": "MX Attendance Acknowledgement",
-				"mx_attendance_summary": s.name,
-				"resultado": "Inconforme",
-			}
-		)
-		self.assertRaises(frappe.ValidationError, a.insert, ignore_permissions=True)
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			a = frappe.get_doc(
+				{
+					"doctype": "MX Attendance Acknowledgement",
+					"mx_attendance_summary": s.name,
+					"resultado": "Inconforme",
+				}
+			)
+			self.assertRaises(frappe.ValidationError, a.insert, ignore_permissions=True)
 
 	# --------------------------------------------------------------- aislamiento del documento
 	def test_aislamiento_documento_por_empleado(self):

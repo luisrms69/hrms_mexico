@@ -12,6 +12,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from hrms_mexico import conservacion
+from hrms_mexico.tests.utils import as_user, ensure_employee_user
 
 DAY = "2026-07-06"  # lunes
 NEXT = "2026-07-07"
@@ -122,9 +123,11 @@ class TestConservacion(IntegrationTestCase):
 
 	def test_qa_local_sin_worm(self):
 		s = self._confirmed_summary()
-		a = self._acuse(s)
-		a.insert(ignore_permissions=True)
-		a.submit()
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			a = self._acuse(s)
+			a.insert(ignore_permissions=True)
+			a.submit()
 		self.assertEqual(a.estado_conservacion, conservacion.ESTADO_QA)
 		self.assertTrue(a.documento)  # evidencia de prueba: archivo privado de Frappe
 		self.assertEqual(len(a.hash_documento), 64)
@@ -132,8 +135,10 @@ class TestConservacion(IntegrationTestCase):
 	def test_worm_activa_sin_backend_bloquea(self):
 		s = self._confirmed_summary()
 		_set_worm(self.company, activa=True)
-		a = self._acuse(s)
-		a.insert(ignore_permissions=True)
-		# Producción WORM declarada pero sin backend verificado → conservación definitiva bloqueada.
-		self.assertRaises(frappe.ValidationError, a.submit)
+		user = ensure_employee_user(s.employee)
+		with as_user(user):
+			a = self._acuse(s)
+			a.insert(ignore_permissions=True)
+			# Producción WORM declarada pero sin backend verificado → conservación definitiva bloqueada.
+			self.assertRaises(frappe.ValidationError, a.submit)
 		self.assertFalse(conservacion._worm_backend_disponible())

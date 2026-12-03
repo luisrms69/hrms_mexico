@@ -14,7 +14,11 @@ periodos ya confirmados (ADR-0009). Cortes:
 """
 
 import frappe
+from frappe import _
 from frappe.utils import add_days, get_first_day, get_last_day, getdate, nowdate
+
+# Roles de RR. HH. autorizados a consultar/proponer periodos (crean resúmenes). Administrator incluido.
+_RRHH_ROLES = {"HR User", "HR Manager", "System Manager", "Administrator"}
 
 # Lunes=0 … Domingo=6 (coincide con datetime.date.weekday()).
 _WEEKDAYS = {
@@ -68,7 +72,21 @@ def propose_period(company, reference_date=None):
 
 @frappe.whitelist()
 def get_proposed_period(company: str, reference_date: str | None = None):
-	"""Envoltura whitelisted para prefijar el periodo en el formulario de un nuevo resumen."""
+	"""Envoltura whitelisted para prefijar el periodo en el formulario de un nuevo resumen.
+
+	Restringido a usuarios de RR. HH. (quienes crean resúmenes) y controlado por Company: el
+	solicitante debe tener acceso de lectura a esa Company (respeta User Permission)."""
+	user = frappe.session.user
+	if not (_RRHH_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(
+			_("Solo personal de RR. HH. puede consultar el periodo propuesto."),
+			frappe.PermissionError,
+		)
+	if not company or not frappe.has_permission("Company", "read", company):
+		frappe.throw(
+			_("No tiene acceso a la empresa indicada."),
+			frappe.PermissionError,
+		)
 	start, end = propose_period(company, reference_date)
 	s = _settings(company)
 	return {

@@ -31,5 +31,11 @@ def has_permission(doc, ptype=None, user=None):
 	user = user or frappe.session.user
 	if user == "Administrator" or (_PRIVILEGED & set(frappe.get_roles(user))):
 		return True
+	# En `create`, `doc.employee` aún no está poblado (fetch/validate ocurren DESPUÉS del chequeo de
+	# permiso). Los hooks de controlador en Frappe **solo niegan** (`has_controller_permissions`: un
+	# retorno falsy niega). Se devuelve True (no vetar); el alta la gobierna el DocPerm del rol Employee
+	# y la propiedad (no suplantación) la impone `_validate_sin_suplantacion` en el controlador.
+	if ptype == "create":
+		return True
 	emp = _employee_of(user)
 	return bool(emp and doc.get("employee") == emp)
