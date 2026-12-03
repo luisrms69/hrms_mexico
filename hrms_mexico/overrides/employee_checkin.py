@@ -56,22 +56,41 @@ def block_delete(doc, method=None):
 _PRIVILEGED_ROLES = {"HR Manager", "HR User", "System Manager", "Administrator"}
 
 
+def _employee_of(user):
+	return frappe.db.get_value("Employee", {"user_id": user}, "name")
+
+
 def has_permission(doc, ptype=None, user=None):
-	"""Capa de permisos (no destructiva): el rol Employee no puede `write` ni `delete`
-	marcajes originales; sí conserva `create` (captura por PWA `/hrms`).
+	"""Capa de permisos (hook ``has_permission``): el rol Employee operativo registra su
+	propio marcaje (captura por PWA ``/hrms``) pero no modifica, borra ni crea marcajes ajenos.
 
-	Devuelve ``False`` para denegar; ``None`` para no interferir con el flujo de permisos
-	nativo (lo que mantiene intactos HR/System y el procesamiento de asistencia, que corren
-	con roles privilegiados o ignorando permisos).
+	IMPORTANTE — semántica de Frappe (`frappe/permissions.py:has_controller_permissions`):
+	los hooks de controlador **solo pueden DENEGAR**. Un retorno *falsy* —incluido ``None``—
+	se interpreta como denegación (``if not controller_permission: return bool(...)``). Por eso
+	este hook devuelve ``True`` para **no** denegar (el permiso real lo concede el DocPerm) y
+	``False`` solo donde debe bloquear. **Nunca ``None``** (denegaría silenciosamente, p. ej. el
+	alta del propio empleado por PWA). La evidencia sigue protegida por ``protect_evidence``
+	(validate) y ``block_delete`` (on_trash) para todos los roles, con independencia de este hook.
 	"""
-	if ptype not in ("write", "delete"):
-		return None
-
 	user = user or frappe.session.user
 	if user == "Administrator":
-		return None
+		return True
 	if _PRIVILEGED_ROLES & set(frappe.get_roles(user)):
-		return None
+		# HR/System: el DocPerm nativo gobierna; la inmutabilidad la imponen los doc_events.
+		return True
 
-	# Usuario operativo (p. ej. solo rol Employee): no puede modificar ni eliminar su marcaje.
-	return False
+	# Usuario operativo (p. ej. solo rol Employee):
+	if ptype in ("write", "delete"):
+		# Evidencia inmutable: no modifica ni elimina marcajes.
+		return False
+	if ptype == "create":
+		# Solo su propio marcaje (sin suplantación). Nativamente el DocPerm del rol Employee
+		# concede `create` sin `if_owner`, por lo que esta comprobación cierra ese hueco.
+		# El chequeo genérico (sin `doc`) no llega a este hook (ver get_doc_permissions),
+		# pero se contempla por robustez.
+		if doc is None:
+			return True
+		emp = _employee_of(user)
+		return bool(emp and doc.get("employee") == emp)
+	# `read` u otros: el DocPerm nativo del rol Employee gobierna (no se endurece aquí).
+	return True

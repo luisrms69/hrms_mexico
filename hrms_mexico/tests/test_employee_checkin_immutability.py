@@ -16,6 +16,8 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
+from hrms_mexico.tests.utils import as_user, ensure_employee_user
+
 
 def _ensure_gender(gender="Male"):
 	if not frappe.db.exists("Gender", gender):
@@ -152,14 +154,66 @@ class TestEmployeeCheckinImmutability(IntegrationTestCase):
 			frappe.has_permission("Employee Checkin", "delete", doc=checkin, user=self.employee_user)
 		)
 
-	def test_has_permission_hook_does_not_block_create_or_read(self):
-		# La captura normal (PWA /hrms) depende de que nuestro hook NO interfiera con `create`.
-		# Verificamos la contribución de hrms_mexico (devuelve None = no opina) para create/read,
-		# de modo que el permiso nativo del rol Employee (create=1) se conserve intacto.
+	def test_has_permission_hook_no_devuelve_none(self):
+		# REGRESIÓN: los hooks de controlador en Frappe SOLO pueden denegar y tratan un retorno
+		# falsy (incluido None) como DENEGACIÓN (has_controller_permissions). El hook NUNCA debe
+		# devolver None para una operación permitida: debe devolver True para no vetar. (El bug
+		# original devolvía None en `create`/`read` y bloqueaba el alta por PWA.)
 		from hrms_mexico.overrides.employee_checkin import has_permission as ec_has_permission
 
-		self.assertIsNone(ec_has_permission(None, "create", self.employee_user))
-		self.assertIsNone(ec_has_permission(None, "read", self.employee_user))
+		# create de su propio marcaje y read: el hook no veta (True), nunca None.
+		self.assertIs(ec_has_permission(None, "read", self.employee_user), True)
+		self.assertIs(ec_has_permission(None, "create", self.employee_user), True)  # sin doc → no veta
+
+	def test_employee_puede_crear_su_checkin_y_checkout_end_to_end(self):
+		# Reproduce el defecto de staging: Employee operativo registrando por PWA /hrms.
+		# Antes del fix, frappe.has_permission(..., "create", ...) devolvía False
+		# ("Not allowed via controller permission check"). Ahora debe permitir el alta propia.
+		user = ensure_employee_user(self.employee)  # vincula Employee.user_id = user, rol Employee
+		type(self)._seq += 1
+		base = add_to_date(now_datetime(), seconds=-500 * type(self)._seq)
+		with as_user(user):
+			entrada = frappe.get_doc(
+				{"doctype": "Employee Checkin", "employee": self.employee, "time": base, "log_type": "IN"}
+			).insert()  # insert NORMAL (sin ignore_permissions) → pasa por has_permission
+			salida = frappe.get_doc(
+				{
+					"doctype": "Employee Checkin",
+					"employee": self.employee,
+					"time": add_to_date(base, hours=8),
+					"log_type": "OUT",
+				}
+			).insert()
+		self.assertTrue(frappe.db.exists("Employee Checkin", entrada.name))
+		self.assertTrue(frappe.db.exists("Employee Checkin", salida.name))
+
+	def test_employee_no_puede_crear_marcaje_de_otro(self):
+		# Sin suplantación: el hook deniega crear un marcaje cuyo `employee` no sea el propio,
+		# aun cuando el DocPerm nativo del rol Employee concede create=1 sin if_owner.
+		user = ensure_employee_user(self.employee)
+		type(self)._seq += 1
+		base = add_to_date(now_datetime(), seconds=-700 * type(self)._seq)
+		with as_user(user):
+			ajeno = frappe.get_doc(
+				{
+					"doctype": "Employee Checkin",
+					"employee": self.other_employee,
+					"time": base,
+					"log_type": "IN",
+				}
+			)
+			self.assertRaises(frappe.PermissionError, ajeno.insert)
+
+	def test_employee_no_puede_modificar_ni_borrar_marcaje_existente_end_to_end(self):
+		# El marcaje lo crea un administrador; el Employee no puede escribirlo ni borrarlo.
+		user = ensure_employee_user(self.employee)
+		checkin = self._make_checkin()  # creado como Administrator (setUp/entorno)
+		with as_user(user):
+			checkin.reload()
+			checkin.skip_auto_attendance = 1
+			self.assertRaises(frappe.PermissionError, checkin.save)
+			self.assertRaises(frappe.PermissionError, checkin.delete)
+		self.assertTrue(frappe.db.exists("Employee Checkin", checkin.name))
 
 	def test_hr_role_not_restricted_by_has_permission(self):
 		# HR Manager no es restringido por el hook de permisos (la evidencia la protegen los doc_events).
