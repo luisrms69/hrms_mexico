@@ -172,6 +172,46 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 			doc.shift_end = SHIFT_END
 		return doc.insert().name
 
+	def _checkin_window(self, dt, log_type, shift_start, shift_end, employee=None):
+		"""Checkin con una ventana de turno explícita (para simular un turno posterior)."""
+		doc = frappe.get_doc(
+			{
+				"doctype": "Employee Checkin",
+				"employee": employee or self.employee,
+				"time": dt,
+				"log_type": log_type,
+				"skip_auto_attendance": 1,
+				"shift_start": shift_start,
+				"shift_end": shift_end,
+			}
+		)
+		return doc.insert().name
+
+	def _ensure_shift_type(self, name, start="08:00:00", end="17:00:00"):
+		if not frappe.db.exists("Shift Type", name):
+			frappe.get_doc(
+				{
+					"doctype": "Shift Type",
+					"__newname": name,
+					"start_time": start,
+					"end_time": end,
+					"enable_auto_attendance": 0,
+				}
+			).insert(ignore_permissions=True)
+		return name
+
+	def _assign_shift(self, shift, start_date, employee=None):
+		frappe.get_doc(
+			{
+				"doctype": "Shift Assignment",
+				"employee": employee or self.employee,
+				"company": self.company,
+				"shift_type": shift,
+				"start_date": start_date,
+				"status": "Active",
+			}
+		).insert(ignore_permissions=True).submit()
+
 	def _alerts_for(self, checkin):
 		return [c for c in self._alert_calls if c[0] == checkin]
 
@@ -429,3 +469,94 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 		blob = f"{subject} {body}"
 		self.assertIn(emp.employee_name, blob)
 		self.assertIn("17:00", blob)  # hora esperada de salida (shift_end)
+
+	# ---------------------------------------------------------------- aviso inmediato: inició el siguiente turno
+	# (tolerancia enorme para aislar el aviso de "turno siguiente" del aviso ordinario por fin de turno)
+	NEXT_IN = "2026-03-17 09:00:00"
+	NEXT_SS = "2026-03-17 08:00:00"
+	NEXT_SE = "2026-03-17 17:00:00"
+	NEXT_ASOF = "2026-03-17 09:05:00"
+
+	def test_next_shift_immediate_alert(self):
+		self._set_settings(tolerancia_minutos=100000, responsable_rrhh="Administrator")
+		c = self._checkin(f"{D} 09:00:00", "IN")  # jornada abierta del día D
+		self._checkin_window(self.NEXT_IN, "IN", self.NEXT_SS, self.NEXT_SE)  # inicia turno del día siguiente
+		alerts.check_open_journeys(as_of=self.NEXT_ASOF)
+		# Avisa de inmediato (pese a la tolerancia enorme, que impide el aviso ordinario).
+		self.assertEqual(len(self._alerts_for(c)), 1)
+		alert = self._alert(c)
+		self.assertTrue(alert.aviso_turno_siguiente_el)
+		self.assertIsNone(alert.aviso_enviado_el)  # el ordinario NO se disparó (dentro de tolerancia)
+		self.assertIn("Administrator", self._recipients_for(c))
+
+	def test_next_shift_dedup(self):
+		self._set_settings(tolerancia_minutos=100000)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		self._checkin_window(self.NEXT_IN, "IN", self.NEXT_SS, self.NEXT_SE)
+		alerts.check_open_journeys(as_of=self.NEXT_ASOF)
+		alerts.check_open_journeys(as_of=self.NEXT_ASOF)  # segunda corrida: no re-avisa
+		self.assertEqual(len(self._alerts_for(c)), 1)
+
+	def test_next_shift_regularized_no_alert(self):
+		self._set_settings(tolerancia_minutos=100000)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		self._checkin_window(self.NEXT_IN, "IN", self.NEXT_SS, self.NEXT_SE)
+		frappe.get_doc(
+			{
+				"doctype": "Attendance Request",
+				"employee": self.employee,
+				"company": self.company,
+				"from_date": D,
+				"to_date": D,
+				"reason": "On Duty",
+				"include_holidays": 1,
+				"custom_mx_categoria": "Salida olvidada",
+				"custom_mx_minutos_reconocidos": 480,
+			}
+		).insert(ignore_permissions=True).submit()
+		alerts.check_open_journeys(as_of=self.NEXT_ASOF)
+		self.assertEqual(len(self._alerts_for(c)), 0)  # regularizada → no se alerta
+		self.assertIsNone(self._alert(c))
+
+	def test_next_shift_rest_day_no_immediate(self):
+		# Sin turno siguiente (descanso): no hay aviso inmediato; solo el ordinario tras el fin de turno.
+		self._set_settings(tolerancia_minutos=0)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=AFTER)  # 17:30, sin turno siguiente
+		alert = self._alert(c)
+		self.assertIsNotNone(alert)
+		self.assertTrue(alert.aviso_enviado_el)  # ordinario sí
+		self.assertIsNone(alert.aviso_turno_siguiente_el)  # inmediato NO
+
+	def test_next_shift_nocturnal(self):
+		# Turno nocturno: jornada abierta D 22:00→D+1 06:00; el siguiente turno nocturno inicia D+1 22:00.
+		self._set_settings(tolerancia_minutos=100000)
+		c = self._checkin_window(f"{D} 22:00:00", "IN", f"{D} 22:00:00", "2026-03-17 06:00:00")
+		self._checkin_window("2026-03-17 22:00:00", "IN", "2026-03-17 22:00:00", "2026-03-18 06:00:00")
+		alerts.check_open_journeys(as_of="2026-03-17 22:05:00")
+		self.assertEqual(len(self._alerts_for(c)), 1)
+		self.assertTrue(self._alert(c).aviso_turno_siguiente_el)
+
+	def test_next_shift_scheduled_without_checkin(self):
+		# El aviso inmediato se dispara al iniciar el SIGUIENTE TURNO PROGRAMADO, SIN un nuevo Check-in.
+		shift = self._ensure_shift_type("MX QA 08-17")
+		self._assign_shift(shift, "2026-03-15")  # cubre D (16) y el día siguiente (17)
+		self._set_settings(tolerancia_minutos=100000)  # aísla del aviso ordinario
+		# Jornada abierta del día D (IN, turno 08-17); NO se crea marcaje del día siguiente.
+		c = self._checkin_window(f"{D} 08:30:00", "IN", f"{D} 08:00:00", f"{D} 17:00:00")
+		alerts.check_open_journeys(as_of="2026-03-17 09:00:00")  # dentro del turno programado del día 17
+		self.assertEqual(len(self._alerts_for(c)), 1)
+		self.assertTrue(self._alert(c).aviso_turno_siguiente_el)
+
+	def test_next_shift_marcajes_intact(self):
+		self._set_settings(tolerancia_minutos=100000)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		n = self._checkin_window(self.NEXT_IN, "IN", self.NEXT_SS, self.NEXT_SE)
+		before = {
+			x: frappe.db.get_value("Employee Checkin", x, ["employee", "time", "log_type"], as_dict=True)
+			for x in (c, n)
+		}
+		alerts.check_open_journeys(as_of=self.NEXT_ASOF)
+		for x in (c, n):
+			after = frappe.db.get_value("Employee Checkin", x, ["employee", "time", "log_type"], as_dict=True)
+			self.assertEqual(before[x], after)

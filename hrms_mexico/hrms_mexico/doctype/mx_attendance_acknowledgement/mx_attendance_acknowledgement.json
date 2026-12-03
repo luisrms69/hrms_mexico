@@ -1,0 +1,256 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "naming_series:",
+ "creation": "2026-12-01 00:00:00.000000",
+ "description": "Acuse del empleado sobre un MX Attendance Summary confirmado (ADR-0006). Una sola escritura; evidencia inmutable. La aceptación no supone renuncia a derechos. Silencio = Pendiente, nunca aceptación tácita.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "mx_attendance_summary",
+  "employee",
+  "employee_name",
+  "company",
+  "column_break_ack",
+  "resultado",
+  "usuario",
+  "fecha_acuse",
+  "canal",
+  "resumen_version",
+  "section_break_obs",
+  "observaciones",
+  "section_break_evidencia",
+  "firma_tipo",
+  "documento",
+  "hash_documento",
+  "column_break_evidencia",
+  "otp_validado",
+  "otp_canal",
+  "estado_conservacion"
+ ],
+ "fields": [
+  {
+   "default": "MXACK-.YYYY.-.#####",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Serie",
+   "no_copy": 1,
+   "options": "MXACK-.YYYY.-.#####",
+   "print_hide": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "Resumen de jornada confirmado sobre el que el empleado acusa.",
+   "fieldname": "mx_attendance_summary",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Resumen (MX Attendance Summary)",
+   "options": "MX Attendance Summary",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fetch_from": "mx_attendance_summary.employee",
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Empleado",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Nombre del empleado",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.company",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Empresa",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_ack",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Pendiente",
+   "description": "Conforme / Inconforme / Pendiente. 'Pendiente' = sin respuesta; nunca aceptación tácita.",
+   "fieldname": "resultado",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Resultado del acuse",
+   "options": "Pendiente\nConforme\nInconforme",
+   "reqd": 1
+  },
+  {
+   "description": "Usuario autenticado que registra el acuse (sin suplantación).",
+   "fieldname": "usuario",
+   "fieldtype": "Link",
+   "label": "Usuario",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fecha_acuse",
+   "fieldtype": "Datetime",
+   "label": "Fecha del acuse",
+   "read_only": 1
+  },
+  {
+   "default": "Desk",
+   "description": "Canal por el que se registró el acuse (p. ej. Desk, Portal).",
+   "fieldname": "canal",
+   "fieldtype": "Data",
+   "label": "Canal",
+   "read_only": 1
+  },
+  {
+   "description": "Versión del resumen mostrada al empleado al acusar (sello de 'modified' del resumen).",
+   "fieldname": "resumen_version",
+   "fieldtype": "Data",
+   "label": "Versión del resumen",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_obs",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Comentario del empleado; obligatorio para 'Inconforme' (motivo del desacuerdo).",
+   "fieldname": "observaciones",
+   "fieldtype": "Small Text",
+   "label": "Observaciones"
+  },
+  {
+   "collapsible": 1,
+   "description": "Evidencia conservada del acuse (documento exacto firmado, integridad y refuerzo de identidad).",
+   "fieldname": "section_break_evidencia",
+   "fieldtype": "Section Break",
+   "label": "Evidencia"
+  },
+  {
+   "default": "Simple (Desk)",
+   "description": "Firma electrónica SIMPLE (no avanzada). 'Simple reforzada (OTP)' si la identidad se reforzó con un código de un solo uso. La fija el servidor; su valor probatorio queda sujeto a validación jurídica (ADR-0010).",
+   "fieldname": "firma_tipo",
+   "fieldtype": "Select",
+   "label": "Tipo de firma",
+   "no_copy": 1,
+   "options": "Simple (Desk)\nSimple reforzada (OTP)",
+   "read_only": 1
+  },
+  {
+   "description": "PDF exacto del documento del periodo presentado al trabajador al firmar (archivo privado).",
+   "fieldname": "documento",
+   "fieldtype": "Attach",
+   "label": "Documento firmado (PDF)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Hash SHA-256 del PDF conservado (integridad de la evidencia).",
+   "fieldname": "hash_documento",
+   "fieldtype": "Data",
+   "label": "Hash SHA-256",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_evidencia",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Fecha/hora en que se validó el OTP (no se almacena el código).",
+   "fieldname": "otp_validado",
+   "fieldtype": "Datetime",
+   "label": "OTP validado",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Canal verificado (enmascarado) por el que se envió el OTP.",
+   "fieldname": "otp_canal",
+   "fieldtype": "Data",
+   "label": "Canal OTP",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "QA local (sin WORM)",
+   "description": "Estado de conservación del expediente. 'QA local (sin WORM)' = evidencia de PRUEBA en archivo privado de Frappe, SIN protección WORM. La conservación definitiva (Backblaze B2 Object Lock Compliance) está pendiente de configurar y verificar (ADR-0010).",
+   "fieldname": "estado_conservacion",
+   "fieldtype": "Select",
+   "label": "Estado de conservación",
+   "no_copy": 1,
+   "options": "QA local (sin WORM)\nPendiente WORM\nConservado WORM",
+   "read_only": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "HRMS Mexico",
+ "name": "MX Attendance Acknowledgement",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Employee",
+   "select": 1,
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "share": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee_name"
+}

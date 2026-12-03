@@ -1,7 +1,12 @@
 # ADR-0004: Resumen de jornada — `MX Attendance Summary`
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto
+**Status:** Propuesto · **parcialmente superado por [[0009-cierre-definitivo-no-rectificable]]**
+
+> **Actualización (2026-11-29, ADR-0009):** la **rectificación posterior al cierre** descrita abajo
+> (nuevo resumen con `rectifica_a`) queda **descartada**. Un periodo confirmado es **definitivo y no
+> rectificable**: `create_rectification` y `rectifica_a` se deshabilitan. El resto del ADR-0004
+> (consolidación idempotente, snapshot congelado, inmutabilidad del confirmado) sigue vigente.
 
 ## Contexto
 

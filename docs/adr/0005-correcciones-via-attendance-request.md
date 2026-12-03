@@ -1,7 +1,13 @@
 # ADR-0005: Correcciones vía `Attendance Request` (una fecha por solicitud)
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto
+**Status:** Propuesto · **matizado por [[0009-cierre-definitivo-no-rectificable]]**
+
+> **Actualización (2026-11-29, ADR-0009):** el `cancel`/`amend` de `Attendance` contemplado en **R4**
+> (extras por salida omitida) **no aplica a periodos cerrados**: un periodo confirmado es inmutable.
+> Antes del cierre, las correcciones se tramitan por `Attendance Request` (incluida la **rectificación**
+> como nueva solicitud ligada a la original, `custom_mx_rectifica_a`), sin cancelar ni enmendar
+> asistencias de periodos ya cerrados.
 
 ## Contexto
 
@@ -21,6 +27,29 @@ Las correcciones se registran con el **`Attendance Request` nativo + Custom Fiel
 - Una modificación tardía no debe alterar una resolución ya formalizada (definir tratamiento de rechazadas/canceladas/reemplazadas).
 - **Horas extra — brecha funcional pendiente (R4):** `Overtime Slip` usa campos de `Attendance` (`actual_overtime_duration`); los minutos reconocidos **no** alimentan automáticamente el proceso de extras. El pago de extras derivadas de una **salida omitida** requiere un `cancel`/`amend` documentado de `Attendance` (sin tocar el Checkin), **probado** antes de declararlo integrado.
 - Los únicos DocTypes propios del dominio siguen siendo `MX Attendance Summary` y `MX Attendance Acknowledgement`.
+
+## Nota técnica (2026-12-03) — `override_doctype_class` (R8) y riesgo de colisión
+
+La relajación del solape **solo para rectificaciones** (R8) y el salto de `validate_no_attendance_to_create`
+en rectificaciones se implementan con una **subclase del controlador nativo** de `Attendance Request`
+(`hrms_mexico.overrides.attendance_request.MXAttendanceRequest`), registrada vía
+**`override_doctype_class`** en `hooks.py`. Es **necesario** a nivel de clase: esos métodos son internos
+del controlador (los invoca `validate`/`before_submit`), **no** son `doc_events` interceptables por hook
+de documento.
+
+**Decisión (autorizada 2026-12-03):** se **mantiene** `override_doctype_class` por ser la intervención
+mínima que habilita R8, junto con la supresión `# nosemgrep -- override-doctype-class` en `hooks.py`
+(Semgrep `frappe-semgrep-rules.rules.override-doctype-class`). **Riesgo documentado:** `override_doctype_class`
+**reemplaza** el controlador, de modo que (a) **solo una app** puede override `Attendance Request` —si otra
+app instalada también lo override, hay **colisión** (gana una)— y (b) si HRMS cambia el contrato de los
+métodos redefinidos, la redefinición podría **desalinearse en silencio**. `MXAttendanceRequest` **hereda**
+del controlador nativo, por lo que el resto del comportamiento nativo se propaga por herencia.
+
+**Migración futura (no ejecutada):** cuando proceda, evaluar sustituir `override_doctype_class` por
+**`extend_doctype_class`** (mixin; soportado por Frappe, `frappe/model/document.py`), que **compone** por
+MRO y permite que **varias apps coexistan**, eliminando el motivo de la advertencia de Semgrep. Es un
+**refactor con pruebas propias** (reescribir `MXAttendanceRequest` como mixin que delega en el nativo por
+`super()`) y **requiere autorización específica**; **no** se realiza en esta etapa.
 
 ## Notas
 

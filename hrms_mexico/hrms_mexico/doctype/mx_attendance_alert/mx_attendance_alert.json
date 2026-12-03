@@ -9,7 +9,8 @@
  "field_order": [
   "employee_checkin",
   "aviso_enviado_el",
-  "escalamiento_enviado_el"
+  "escalamiento_enviado_el",
+  "aviso_turno_siguiente_el"
  ],
  "fields": [
   {
@@ -33,6 +34,13 @@
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "label": "Escalamiento enviado el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "aviso_turno_siguiente_el",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Aviso por inicio de turno siguiente enviado el",
    "read_only": 1
   }
  ],

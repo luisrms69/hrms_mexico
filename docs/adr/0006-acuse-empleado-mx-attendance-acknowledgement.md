@@ -1,7 +1,15 @@
 # ADR-0006: Acuse del empleado — `MX Attendance Acknowledgement`
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto
+**Status:** Aceptado · acuse **implementado** (Etapas 4–5) · contradicción con [[0009-cierre-definitivo-no-rectificable]] **RESUELTA** (ver nota)
+
+> **Nota (2026-12-01) — contradicción con ADR-0009 RESUELTA:** la consecuencia original "un *Inconforme*
+> genera un **nuevo resumen independiente** (rectificación con `rectifica_a`)" **contradecía ADR-0009**
+> (un periodo confirmado es definitivo y **no** rectificable). **Resolución:** **prevalece el cierre
+> definitivo** — una inconformidad **no modifica ni reabre** el periodo. El acuse **solo registra** la
+> respuesta del trabajador (Conforme/Inconforme + observaciones) como evidencia; no dispara ninguna
+> rectificación del resumen confirmado. El seguimiento operativo de una inconformidad (p. ej. atención
+> administrativa fuera del periodo cerrado) es un proceso externo a este DocType y no altera la evidencia.
 
 ## Contexto
 
@@ -15,10 +23,11 @@ Crear el DocType propio **`MX Attendance Acknowledgement`** para que el empleado
 
 ## Consecuencias
 
-- El empleado consulta sus jornadas/estadísticas (aislado a sus propios registros vía User Permission) y emite acuse.
+- El empleado consulta su propio documento individual (`MX Attendance Summary`) y sus acuses (aislado vía `permission_query_conditions`/`has_permission` por `user_id`) y emite acuse.
 - El acuse es evidencia adicional; **no** modifica el marcaje ni el summary.
-- Un **desacuerdo** (Inconforme) se atiende por `Attendance Request` (ADR-0005) y se genera un **nuevo resumen independiente** (ADR-0004, rectificación con `rectifica_a`), **sin** `cancel`/`amend`: el resumen y el acuse anteriores **se conservan intactos** (`docstatus=1`).
-- **Sin `cancel`/`amend` del acuse:** igual que el resumen (ADR-0004), el `MX Attendance Acknowledgement` confirmado es evidencia; no se cancela, enmienda ni modifica tras el *submit*. Una corrección es un documento nuevo que referencia al anterior.
+- Un **desacuerdo** (Inconforme) se **registra** con observaciones y **no reabre ni rectifica** el periodo confirmado (prevalece [[0009-cierre-definitivo-no-rectificable]]). El resumen y el acuse se **conservan intactos** (`docstatus=1`). Cualquier atención administrativa posterior ocurre fuera del periodo cerrado y no altera la evidencia.
+- **Sin `cancel`/`amend` del acuse:** igual que el resumen (ADR-0004), el `MX Attendance Acknowledgement` confirmado es evidencia; no se cancela, enmienda ni modifica tras el *submit*.
+- **Evidencia conservada (bloque 5, [[0010-firma-electronica-simple-reforzada]]):** al confirmar, el servidor adjunta el **PDF exacto** del documento del periodo y su **hash SHA-256** (archivo privado), fija el **tipo de firma** (simple / simple reforzada por OTP) y, si aplica, el **resultado de la validación OTP** (fecha/hora, canal; nunca el código). El trabajador no puede sustituir la evidencia tras firmar.
 
 ## Notas
 

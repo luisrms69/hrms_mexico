@@ -156,8 +156,19 @@ required_apps = ["erpnext", "hrms"]
 # }
 
 # ADR-0002 — el rol Employee no puede `write`/`delete` marcajes originales (conserva `create`).
+# ADR-0006 — aislamiento del acuse: cada empleado solo ve/accede a sus propios acuses.
+# Bloque 5 — aislamiento del documento individual: el empleado solo lee su propio MX Attendance Summary.
 has_permission = {
 	"Employee Checkin": "hrms_mexico.overrides.employee_checkin.has_permission",
+	"MX Attendance Acknowledgement": "hrms_mexico.overrides.acknowledgement.has_permission",
+	"MX Attendance Summary": "hrms_mexico.overrides.summary.has_permission",
+}
+
+# ADR-0006 — filtra las listas/consultas de acuses al empleado autenticado (RR. HH./admin ven todos).
+# Bloque 5 — filtra el documento individual al empleado autenticado (RR. HH./admin ven todos).
+permission_query_conditions = {
+	"MX Attendance Acknowledgement": "hrms_mexico.overrides.acknowledgement.get_permission_query_conditions",
+	"MX Attendance Summary": "hrms_mexico.overrides.summary.get_permission_query_conditions",
 }
 
 # Fixtures versionados — Property Setters de inmutabilidad (set_only_once) del marcaje original
@@ -190,6 +201,11 @@ fixtures = [
 					"Attendance Request-custom_mx_column_break",
 					"Attendance Request-custom_mx_evidencia",
 					"Attendance Request-custom_mx_autorizador",
+					# R8 — vínculo de rectificación (nueva solicitud ligada a la original)
+					"Attendance Request-custom_mx_rectifica_a",
+					"Attendance Request-custom_mx_rectificado_por",
+					# R4 — motivo obligatorio en cancelación manual de Attendance
+					"Attendance-custom_mx_motivo_cancelacion",
 				],
 			]
 		],
@@ -219,6 +235,32 @@ doc_events = {
 		"validate": "hrms_mexico.overrides.attendance_request.validate",
 		"before_submit": "hrms_mexico.overrides.attendance_request.before_submit",
 	},
+	# R7/R4 (ADR-0009) — protección de periodo cerrado y trazabilidad sobre Attendance.
+	# `before_change` cubre las escrituras por `doc.db_set` (que no pasan por `validate`).
+	"Attendance": {
+		"validate": "hrms_mexico.overrides.attendance.guard_write",
+		"before_change": "hrms_mexico.overrides.attendance.guard_write",
+		"before_cancel": "hrms_mexico.overrides.attendance.guard_cancel",
+		"on_trash": "hrms_mexico.overrides.attendance.guard_delete",
+		"on_change": "hrms_mexico.overrides.attendance.audit_db_set",
+		"on_cancel": "hrms_mexico.overrides.attendance.audit_cancel",
+	},
+	# R7 — impedir que la cancelación de un permiso altere un periodo cerrado (ruta cruda set_value).
+	"Leave Application": {
+		"before_cancel": "hrms_mexico.overrides.leave_application.block_cancel_if_closed",
+	},
+}
+
+# Override de clase (soportado) — subclase de Attendance Request que relaja el solape SOLO para
+# rectificaciones (R8), conservando la validación nativa para solicitudes ordinarias.
+override_doctype_class = {  # nosemgrep -- override-doctype-class: uso intencional y documentado (R8, ADR-0001); subclase que extiende el controlador nativo
+	"Attendance Request": "hrms_mexico.overrides.attendance_request.MXAttendanceRequest",
+}
+
+# Envoltura del método whitelisted del Employee Attendance Tool: bloquea su `qb.update` de media
+# jornada sobre fechas de un periodo cerrado (R7) antes de ejecutarlo.
+override_whitelisted_methods = {
+	"hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance": "hrms_mexico.overrides.employee_attendance_tool.mark_employee_attendance",
 }
 
 # Scheduled Tasks

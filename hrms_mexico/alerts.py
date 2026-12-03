@@ -29,6 +29,7 @@ _LOOKBACK_DAYS = 3  # ventana de búsqueda de jornadas abiertas recientes
 _DEFAULT_TEMPLATES = {
 	"aviso": "MX Aviso Jornada Abierta",
 	"escalamiento": "MX Escalamiento Jornada Abierta",
+	"turno_siguiente": "MX Aviso Jornada Abierta",  # reutiliza la plantilla de aviso
 }
 
 
@@ -59,6 +60,9 @@ def check_open_journeys(as_of=None):
 				f"MX Attendance Settings ({j['company']}): sin 'Responsable de RR. HH.'; se omite el envío."
 			)
 			continue
+		# Aviso INMEDIATO a RR. HH. si ya inició el siguiente turno del empleado y la jornada anterior
+		# sigue abierta (independiente de la tolerancia/escalamiento).
+		_maybe_alert_next_shift(settings, j, as_of)
 		# Aviso/escalamiento solo tras fin de turno + tolerancia de ESA empresa (antes, jornada abierta
 		# legítima). El umbral de escalamiento (mayor) lo evalúa `_process_journey`.
 		cutoff = get_datetime(j["shift_end"]) + timedelta(minutes=int(settings.tolerancia_minutos or 0))
@@ -130,6 +134,84 @@ def _is_regularized(employee, date):
 			},
 		)
 	)
+
+
+# ------------------------------------------------------------------ aviso inmediato: inició el siguiente turno
+def _next_shift_started(journey, as_of):
+	"""¿Ya inició un turno POSTERIOR del empleado mientras esta jornada sigue abierta?
+
+	Señal **primaria (turno PROGRAMADO, sin requerir un nuevo marcaje):** el turno vigente/anterior a
+	`as_of` (resuelto por `get_employee_shift` nativo desde Shift Assignment / turno por defecto) inicia
+	**después** del fin de esta jornada → significa que el siguiente turno ya comenzó por calendario.
+	Respeta nocturnos (usa `actual_start`), descansos (si el turno más reciente sigue siendo el de la
+	jornada, no se dispara) y cambios de turno.
+
+	Señal **secundaria (respaldo):** existe un marcaje de un turno posterior (cuando no hay asignación
+	nativa que resolver, p. ej. marcaje con turno manual).
+	"""
+	shift_end = get_datetime(journey["shift_end"])
+	# (a) Turno programado: no depende de un nuevo Check-in.
+	try:
+		from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
+
+		sd = get_employee_shift(
+			journey["employee"],
+			get_datetime(as_of),
+			consider_default_shift=True,
+			next_shift_direction="reverse",
+		)
+		start = sd.get("actual_start") if sd else None
+		if start and get_datetime(start) > shift_end:
+			return True
+	except Exception:
+		frappe.logger("hrms_mexico").warning(
+			f"next_shift: no se pudo resolver el turno programado de {journey['employee']}"
+		)
+	# (b) Respaldo por evidencia: marcaje de un turno posterior.
+	later = frappe.get_all(
+		"Employee Checkin",
+		filters=[
+			["employee", "=", journey["employee"]],
+			["shift_start", ">", journey["shift_end"]],
+			["shift_start", "<=", as_of],
+		],
+		limit=1,
+	)
+	return bool(later)
+
+
+def _recipients_hr(settings):
+	"""Responsables de RR. HH. de la empresa (responsable + usuario adicional si está activado). Dedup."""
+	users = {settings.responsable_rrhh}
+	if settings.notificar_usuario_adicional:
+		users.add(settings.usuario_adicional or None)
+	return [u for u in users if u]
+
+
+def _maybe_alert_next_shift(settings, journey, as_of):
+	"""Aviso **inmediato** a RR. HH. cuando inició el siguiente turno y la jornada anterior sigue abierta.
+
+	Independiente del plazo ordinario de tolerancia/escalamiento. Dedup por `aviso_turno_siguiente_el`
+	(una sola vez por incidencia). Reutiliza destinatarios, Notification Log y plantilla de aviso. No crea
+	OUT ficticio ni toca el `Employee Checkin`.
+	"""
+	if not _next_shift_started(journey, as_of):
+		return
+	recipients = _recipients_hr(settings)
+	if not recipients:
+		return
+	alert = _get_or_create_alert(journey["checkin"])
+	# Bloqueo de fila: serializa corridas concurrentes sobre ESTA incidencia.
+	ya_enviado = frappe.db.get_value(
+		"MX Attendance Alert", alert.name, "aviso_turno_siguiente_el", for_update=True
+	)
+	if ya_enviado:
+		return
+	template = settings.plantilla_aviso or _DEFAULT_TEMPLATES["turno_siguiente"]
+	subject, message = _render_message(template, journey, kind="turno_siguiente")
+	# Enviar y SELLAR en la misma transacción (si el envío falla, no sella → reintenta sin duplicar).
+	_send_alert(recipients, subject, message, journey["checkin"])
+	frappe.db.set_value("MX Attendance Alert", alert.name, "aviso_turno_siguiente_el", as_of)
 
 
 # ------------------------------------------------------------------ proceso por jornada (idempotente)
@@ -233,11 +315,12 @@ def _context(journey, kind):
 
 
 def _fallback(ctx, kind):
-	titulo = (
-		frappe._("Escalamiento: jornada sin salida sin atender")
-		if kind == "escalamiento"
-		else frappe._("Jornada sin salida registrada")
-	)
+	if kind == "escalamiento":
+		titulo = frappe._("Escalamiento: jornada sin salida sin atender")
+	elif kind == "turno_siguiente":
+		titulo = frappe._("Jornada sin salida: ya inició el siguiente turno del empleado")
+	else:
+		titulo = frappe._("Jornada sin salida registrada")
 	subject = f"{titulo} — {ctx.get('employee_name') or ''}"
 	message = frappe._(
 		"Empleado: {0} ({1}). Empresa: {2}. Entrada: {3}. Turno: {4}, salida esperada: {5}. {6}"

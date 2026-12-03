@@ -1,0 +1,72 @@
+{#-
+Documento individual de asistencia del periodo (bloque 5).
+Se renderiza a PDF (documento.build_pdf) a partir de un MX Attendance Summary confirmado.
+No se crea un DocType nuevo: este es el PDF definitivo del resumen por trabajador y periodo.
+-#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #222; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  .sub { color: #666; font-size: 10px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; }
+  th { background: #f2f2f2; }
+  td.num { text-align: right; }
+  .meta td { border: none; padding: 1px 6px 1px 0; }
+  .tot { margin-top: 10px; font-size: 11px; }
+  .foot { margin-top: 18px; font-size: 9px; color: #777; }
+</style>
+</head>
+<body>
+  <h1>Documento individual de asistencia</h1>
+  <div class="sub">{{ doc.name }} &middot; Periodo {{ doc.period_start }} a {{ doc.period_end }}</div>
+
+  <table class="meta">
+    <tr><td><b>Empleado:</b></td><td>{{ doc.employee_name or "" }} ({{ doc.employee }})</td></tr>
+    <tr><td><b>Empresa:</b></td><td>{{ doc.company or "" }}</td></tr>
+    <tr><td><b>Horas reconocidas (total):</b></td><td>{{ "%.2f"|format(doc.total_computed_hours or 0) }} h</td></tr>
+  </table>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Fecha</th><th>Turno</th><th>Estado</th>
+        <th>Entrada</th><th>Salida</th><th>Marcajes</th>
+        <th>Horas nativas</th><th>Min. reconocidos</th><th>Horas reconocidas</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for d in doc.days %}
+      <tr>
+        <td>{{ d.date }}</td>
+        <td>{{ d.shift or "—" }}</td>
+        <td>{{ d.day_status or "—" }}</td>
+        <td>{{ d.first_in or "—" }}</td>
+        <td>{{ d.last_out or "—" }}</td>
+        <td class="num">{{ d.checkin_count or 0 }}</td>
+        <td class="num">{{ "%.2f"|format(d.native_working_hours or 0) }}</td>
+        <td class="num">{{ d.recognized_minutes or 0 }}</td>
+        <td class="num">{{ "%.2f"|format(d.computed_hours or 0) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="tot">
+    <b>Jornadas:</b>
+    completas {{ doc.days_complete or 0 }},
+    abiertas {{ doc.days_open or 0 }},
+    incompletas {{ doc.days_incomplete or 0 }},
+    sin marcajes {{ doc.days_no_checkin or 0 }}.
+  </div>
+
+  <div class="foot">
+    Documento generado para acuse del trabajador. La aceptación no supone renuncia a derechos; el
+    silencio no equivale a conformidad. Firma electrónica simple reforzada (ver ADR-0010); su valor
+    probatorio queda sujeto a validación jurídica.
+  </div>
+</body>
+</html>
