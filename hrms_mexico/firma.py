@@ -57,7 +57,7 @@ def _verified_channel(employee):
 
 
 @frappe.whitelist()
-def solicitar_otp(summary):
+def solicitar_otp(summary: str):
 	"""Genera y entrega un OTP al canal verificado del trabajador. Falla de forma cerrada si no hay canal."""
 	user = frappe.session.user
 	s = frappe.get_doc("MX Attendance Summary", summary)
@@ -82,7 +82,13 @@ def solicitar_otp(summary):
 
 
 @frappe.whitelist()
-def registrar_acuse(summary, resultado, observaciones=None, otp_code=None, canal="Portal"):
+def registrar_acuse(
+	summary: str,
+	resultado: str,
+	observaciones: str | None = None,
+	otp_code: str | None = None,
+	canal: str = "Portal",
+):
 	"""Crea y confirma el acuse del trabajador con evidencia (PDF + hash). Si se entrega un OTP válido,
 	la firma se marca como *Simple reforzada (OTP)*; si no, *Simple (Desk)*."""
 	user = frappe.session.user

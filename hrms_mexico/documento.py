@@ -23,6 +23,7 @@ _TEMPLATE = "hrms_mexico/templates/documento_asistencia.html"
 def render_html(summary):
 	"""HTML del documento individual del periodo a partir del resumen confirmado."""
 	doc = summary if hasattr(summary, "doctype") else frappe.get_doc("MX Attendance Summary", summary)
+	# nosemgrep -- frappe-ssti: _TEMPLATE es una constante fija del app (no entrada de usuario)
 	return frappe.render_template(_TEMPLATE, {"doc": doc})
 
 

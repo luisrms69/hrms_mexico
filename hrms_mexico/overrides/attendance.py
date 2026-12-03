@@ -169,7 +169,7 @@ def audit_db_set(doc, method=None):
 		"Info",
 		_("Cambio técnico (db_set) por {0}{1}. {2}").format(
 			frappe.session.user,
-			_(" vía {0}").format(origen) if origen else "",
+			(" " + _("vía {0}").format(origen)) if origen else "",
 			detalle,
 		),
 	)

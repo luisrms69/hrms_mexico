@@ -28,24 +28,24 @@ def _as_list(value):
 	if isinstance(value, str):
 		try:
 			return json.loads(value)
-		except (ValueError, TypeError):
+		except ValueError, TypeError:
 			return [value] if value else []
 	return value or []
 
 
 @frappe.whitelist(methods=["POST"])
 def mark_employee_attendance(
-	employee_list=None,
-	status=None,
-	date=None,
-	leave_type=None,
-	company=None,
-	late_entry=None,
-	early_exit=None,
-	shift=None,
-	mark_half_day=False,
-	half_day_status=None,
-	half_day_employee_list=None,
+	employee_list: str | list | None = None,
+	status: str | None = None,
+	date: str | None = None,
+	leave_type: str | None = None,
+	company: str | None = None,
+	late_entry: int | None = None,
+	early_exit: int | None = None,
+	shift: str | None = None,
+	mark_half_day: bool = False,
+	half_day_status: str | None = None,
+	half_day_employee_list: str | list | None = None,
 ):
 	"""Valida periodo cerrado para todos los empleados afectados y delega en el método nativo."""
 	afectados = set(_as_list(employee_list)) | set(_as_list(half_day_employee_list))

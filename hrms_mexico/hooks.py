@@ -253,7 +253,7 @@ doc_events = {
 
 # Override de clase (soportado) — subclase de Attendance Request que relaja el solape SOLO para
 # rectificaciones (R8), conservando la validación nativa para solicitudes ordinarias.
-override_doctype_class = {
+override_doctype_class = {  # nosemgrep -- override-doctype-class: uso intencional y documentado (R8, ADR-0001); subclase que extiende el controlador nativo
 	"Attendance Request": "hrms_mexico.overrides.attendance_request.MXAttendanceRequest",
 }
 
