@@ -4,28 +4,26 @@
 > (versiones, sitios, puertos, dependencias, identidad) vive en `CLAUDE.md`, no aquí.
 
 ## Tarea en curso
-PR de **v0.7.0** (MINOR sobre base 0.6.1) hacia `version-16`: alertas por **correo** (F01 + llegada
-tarde), rediseño del **diagnóstico de configuración** y corrección **D2** del cálculo provisional de
-horas. **El PR no representa autorización de despliegue.**
+PR de **v0.7.1** (PATCH sobre base 0.7.0) hacia `version-16`: corrección del informe de **incidencia
+histórica** (dirigido a RR. HH., no al empleado) y **retiro del patch** de creación automática de
+plantillas. **El PR no representa autorización de despliegue.**
 
 ## Estado
-- Rama: `feat/mx-alertas-correo-diagnostico-d2` (desde `version-16`).
-- Alertas: canal **correo nativo** (`frappe.sendmail now=False` → Email Queue; respeta `mute_emails`,
-  no envía bajo bloqueo); job cada **5 min**; F01 ventana **14 días**; **incidencias atrasadas** (>24 h)
-  solo informan a RR. HH. sin aviso urgente al empleado ni escalamiento; **llegada tarde** con
-  tolerancia/horarios nativos del Shift Type. Campos nuevos solo en DocTypes propios.
-- D2: fallback del resumen usa las reglas reales del Shift Type (sin diferir de HRMS); Attendance
-  existente sigue siendo la fuente; sin turno, defaults documentados. No toca resúmenes confirmados.
-- Diagnóstico: reporte rediseñado (semáforo + tarjetas + temas), sin nuevos DocTypes.
-- **No** cambia el comportamiento de no-envío de correos (verificado: el diff no toca `mute_emails`/
-  `site_config`/`.send()`/`flush`/scheduler).
-- **Pruebas: 142/142 OK** en el site de pruebas dedicado. Lint/format limpios.
+- Rama: `fix/mx-historica-template-y-retiro-patch` (desde `version-16`).
+- Fix: `_process_backlog` usa `plantilla_historica` o mensaje por defecto RR. HH. embebido (no la
+  plantilla ordinaria del empleado). Solo RR. HH., sin escalamiento; dedup/trazabilidad intactos.
+- Campo opcional nuevo `MX Attendance Settings.plantilla_historica` (administrable desde GUI).
+- Retirado el patch `create_default_alert_templates` + su referencia en `patches.txt` (sin tocar
+  `Patch Log`, sin patch sustituto, sin `export-fixtures`; plantillas existentes intactas).
+- **Pruebas: 146/146 OK** en el site de pruebas dedicado. Lint/format limpios. `bench migrate` limpio.
 
 ## Pendientes
 - Revisar CI del PR y, tras autorización, `/ship merge` (detenerse antes del merge para revisar CI).
-- Despliegue: `bench migrate` (3 campos + reconciliar scheduler a cron `*/5`); no retirar `mute_emails`
-  sin purgar la cola `Not Sent`.
-- Tras merge: cerrar release (tag + GitHub Release) `v0.7.0`.
+- Despliegue: `bench migrate` por el campo nuevo `plantilla_historica`. El retiro del patch no añade
+  dependencia de migración.
+- Correo histórico ya encolado en staging (texto de empleado, `Not Sent`): decisión operativa aparte
+  (no se modifica por código; no se envía bajo `mute_emails`).
+- Tras merge: cerrar release (tag + GitHub Release) `v0.7.1`.
 
 ## Siguiente paso
 Crear el PR hacia `version-16` y verificar CI.

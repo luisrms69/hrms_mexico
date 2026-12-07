@@ -490,6 +490,39 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 		# Sellada para que el flujo ordinario no dispare aviso al empleado ni escalamiento.
 		self.assertTrue(alert.aviso_enviado_el)
 		self.assertTrue(alert.escalamiento_enviado_el)
+		# Contenido dirigido a RR. HH. (histórico), NO el aviso ordinario al empleado.
+		subject, body = self._messages_for(c)[0]
+		self.assertIn("recuperada", subject.lower())
+		self.assertIn("RR. HH.", body)
+		self.assertNotIn("Estimado", body)  # no simula aviso urgente al empleado
+
+	def test_backlog_usa_plantilla_historica_de_gui(self):
+		# Si RR. HH. configura `plantilla_historica` (Email Template desde GUI), se usa ESA.
+		tpl = f"MX Historica QA {frappe.generate_hash(length=5)}"
+		frappe.get_doc(
+			{
+				"doctype": "Email Template",
+				"name": tpl,
+				"subject": "HIST {{ employee_name }}",
+				"use_html": 1,
+				"response_html": "<p>Informe RR. HH. histórico de {{ employee_name }}.</p>",
+			}
+		).insert(ignore_permissions=True)
+		self._set_settings(plantilla_historica=tpl)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=self.BACKLOG_ASOF)
+		subject, _body = self._messages_for(c)[0]
+		self.assertTrue(subject.startswith("HIST "))  # usó la plantilla de GUI, no el default
+
+	def test_backlog_mensaje_por_defecto_sin_plantilla(self):
+		# Sin `plantilla_historica` configurada → mensaje por defecto embebido para RR. HH.
+		# (NO usa la plantilla ordinaria del empleado 'MX Aviso Jornada Abierta').
+		self._set_settings()  # sin plantilla_historica
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=self.BACKLOG_ASOF)
+		subject, body = self._messages_for(c)[0]
+		self.assertIn("recuperada", subject.lower())
+		self.assertNotIn("Estimado", body)
 
 	def test_backlog_dedup_and_no_later_escalation(self):
 		self._set_settings(escalamiento_activo=1, horas_escalamiento=4)
@@ -598,3 +631,30 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 		for x in (c, n):
 			after = frappe.db.get_value("Employee Checkin", x, ["employee", "time", "log_type"], as_dict=True)
 			self.assertEqual(before[x], after)
+
+	# ---------------------------------------------------------------- retiro del patch de plantillas
+	def test_patch_de_plantillas_retirado(self):
+		import os
+
+		patches = open(os.path.join(frappe.get_app_path("hrms_mexico"), "patches.txt")).read()
+		self.assertNotIn("create_default_alert_templates", patches)
+		self.assertFalse(
+			os.path.exists(
+				os.path.join(
+					frappe.get_app_path("hrms_mexico"), "patches", "create_default_alert_templates.py"
+				)
+			)
+		)
+
+	def test_render_no_depende_de_plantillas_del_patch(self):
+		# Instalación nueva sin el patch: si la Email Template no existe, se usa el mensaje embebido.
+		journey = {
+			"employee": self.employee,
+			"company": self.company,
+			"date": D,
+			"in_time": f"{D} 09:00:00",
+			"shift": None,
+			"shift_end": SHIFT_END,
+		}
+		subject, body = alerts._render_message("Plantilla Inexistente QA", journey, kind="aviso")
+		self.assertTrue(subject and body)  # fallback embebido, sin depender del patch
