@@ -1,5 +1,24 @@
 # Changelog — hrms_mexico
 
+## [0.7.1] — 2026-12-07 — informe histórico a RR. HH. + retiro del patch de plantillas
+
+### Fixed
+- **Incidencia histórica (atrasada) con el texto equivocado.** `_process_backlog` renderizaba con la
+  plantilla ordinaria del empleado (`MX Aviso Jornada Abierta`, "Estimado/a …, regularice su jornada"),
+  pese a ser un informe a RR. HH. Ahora usa `MX Attendance Settings.plantilla_historica` o, si no está
+  configurada, un **mensaje por defecto embebido dirigido a RR. HH.** (no urgente, sin dirigirse al
+  empleado). Se mantiene: solo RR. HH., sin escalamiento, dedup y trazabilidad (`atrasada_informada_el`).
+
+### Added
+- Campo opcional `MX Attendance Settings.plantilla_historica` (Email Template) para administrar el texto
+  del informe histórico **desde la GUI**; vacío = mensaje por defecto. (`_DEFAULT_TEMPLATES["atrasada"]`.)
+
+### Removed
+- **Patch `create_default_alert_templates`** y su referencia en `patches.txt`. Las Email Templates se
+  administran desde la GUI, no se crean por migración. No se modifican plantillas existentes ni
+  `Patch Log`; `_render_message` usa mensaje embebido si la plantilla no existe (sin dependencia del patch
+  en instalaciones nuevas).
+
 ## [0.7.0] — 2026-12-06 — alertas por correo, llegada tarde, diagnóstico y D2
 
 ### Added
