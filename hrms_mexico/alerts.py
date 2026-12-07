@@ -51,6 +51,7 @@ _DEFAULT_TEMPLATES = {
 	"escalamiento": "MX Escalamiento Jornada Abierta",
 	"turno_siguiente": "MX Aviso Jornada Abierta",  # reutiliza la plantilla de aviso
 	"llegada_tarde": None,  # opcional: settings.plantilla_llegada_tarde; si no, mensaje por defecto
+	"atrasada": None,  # opcional: settings.plantilla_historica; si no, mensaje por defecto (RR. HH.)
 }
 
 
@@ -388,7 +389,9 @@ def _process_backlog(settings, journey, as_of):
 	recipients = _recipients_hr(settings)  # SOLO RR. HH. (+ usuario adicional opcional); NUNCA el empleado
 	if not recipients:
 		return
-	template = settings.plantilla_aviso or _DEFAULT_TEMPLATES["aviso"]
+	# Plantilla propia de RR. HH. para incidencia histórica (NO la ordinaria del empleado): si no se
+	# configuró `plantilla_historica`, se usa el mensaje por defecto embebido para RR. HH. (_fallback).
+	template = settings.plantilla_historica or _DEFAULT_TEMPLATES["atrasada"]
 	subject, message = _render_message(template, journey, kind="atrasada")
 	# Enviar/encolar y SELLAR en la misma transacción. Se sellan también `aviso_enviado_el` y
 	# `escalamiento_enviado_el` para que el flujo ordinario NO dispare el aviso al empleado ni el

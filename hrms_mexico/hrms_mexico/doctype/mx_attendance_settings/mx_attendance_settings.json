@@ -25,6 +25,7 @@
   "column_break_plantillas",
   "plantilla_escalamiento",
   "plantilla_llegada_tarde",
+  "plantilla_historica",
   "section_escalamiento",
   "escalamiento_activo",
   "horas_escalamiento",
@@ -161,6 +162,13 @@
    "fieldname": "plantilla_llegada_tarde",
    "fieldtype": "Link",
    "label": "Plantilla — llegada tarde",
+   "options": "Email Template"
+  },
+  {
+   "description": "Email Template para el informe a RR. HH. de incidencia histórica (jornada abierta recuperada tras una interrupción). Vacío = mensaje por defecto del sistema (dirigido a RR. HH., no al empleado).",
+   "fieldname": "plantilla_historica",
+   "fieldtype": "Link",
+   "label": "Plantilla — incidencia histórica (RR. HH.)",
    "options": "Email Template"
   },
   {
