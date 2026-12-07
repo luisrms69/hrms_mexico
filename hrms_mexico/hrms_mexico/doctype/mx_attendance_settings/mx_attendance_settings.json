@@ -24,6 +24,7 @@
   "plantilla_aviso",
   "column_break_plantillas",
   "plantilla_escalamiento",
+  "plantilla_llegada_tarde",
   "section_escalamiento",
   "escalamiento_activo",
   "horas_escalamiento",
@@ -153,6 +154,13 @@
    "fieldname": "plantilla_escalamiento",
    "fieldtype": "Link",
    "label": "Plantilla — escalamiento",
+   "options": "Email Template"
+  },
+  {
+   "description": "Email Template para el aviso de llegada tarde. Vacío = mensaje por defecto del sistema.",
+   "fieldname": "plantilla_llegada_tarde",
+   "fieldtype": "Link",
+   "label": "Plantilla — llegada tarde",
    "options": "Email Template"
   },
   {

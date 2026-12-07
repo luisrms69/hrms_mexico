@@ -1,10 +1,13 @@
 # Copyright (c) 2026, Consultoria en Negocios y Aplicaciones and contributors
 # For license information, please see license.txt
 
-"""Script Report `MX Diagnostico de Configuracion` — solo lectura.
+"""Script Report `MX Diagnóstico de Configuración` — solo lectura (rediseño orientado a RR. HH.).
 
-Verifica que detecta configuraciones a revisar (turno en First/Last, Auto Attendance desactivada) y que
-clasifica como **Advertencia** (no Error) lo que es válido para otra modalidad. No modifica nada.
+Verifica el nuevo contrato: devuelve (columns, data, message, chart, report_summary); agrupa por tema
+con lenguaje común (Problema/Consecuencia/Qué hacer/Dónde); clasifica severidades reales —error (bloquea),
+incompleto, deshabilitado (válido), advertencia, correcto, sin verificar—; y distingue un turno con
+asistencia automática ACTIVADA pero SIN sincronización inicial (incompleto) de uno simplemente apagado
+(deshabilitado). No modifica nada.
 """
 
 import frappe
@@ -16,43 +19,69 @@ from hrms_mexico.hrms_mexico.report.mx_diagnostico_de_configuracion.mx_diagnosti
 
 
 class TestConfigReport(IntegrationTestCase):
-	def _ensure_shift(self, name):
+	def _ensure_shift(self, name, enable_auto=0, last_sync=None):
 		if frappe.db.exists("Shift Type", name):
 			return name
-		return (
-			frappe.get_doc(
-				{
-					"doctype": "Shift Type",
-					"__newname": name,
-					"start_time": "09:00:00",
-					"end_time": "17:00:00",
-					"enable_auto_attendance": 0,
-					"working_hours_calculation_based_on": "First Check-in and Last Check-out",
-					"determine_check_in_and_check_out": "Alternating entries as IN and OUT during the same shift",
-				}
-			)
-			.insert(ignore_permissions=True)
-			.name
+		doc = frappe.get_doc(
+			{
+				"doctype": "Shift Type",
+				"__newname": name,
+				"start_time": "09:00:00",
+				"end_time": "17:00:00",
+				"enable_auto_attendance": enable_auto,
+				"process_attendance_after": "2026-12-01",
+				"determine_check_in_and_check_out": "Alternating entries as IN and OUT during the same shift",
+				"working_hours_calculation_based_on": "First Check-in and Last Check-out",
+			}
 		)
+		if last_sync:
+			doc.last_sync_of_checkin = last_sync
+		return doc.insert(ignore_permissions=True).name
 
-	def test_report_runs_and_flags_shift_config(self):
-		shift = self._ensure_shift("MX QA First Last")
-		columns, rows = execute()
-		# Estructura read-only correcta.
-		self.assertEqual(len(columns), 6)
-		self.assertTrue(isinstance(rows, list) and rows)
-		# Detecta el método First/Last de ese turno como Advertencia (no Error).
-		calc = [r for r in rows if r["registro"] == shift and "Cálculo de horas" in r["area"]]
-		self.assertTrue(calc, "debe advertir sobre el método First/Last del turno")
-		self.assertEqual(calc[0]["tipo"], "Advertencia")
-		# Detecta Auto Attendance desactivada como Advertencia.
-		auto = [r for r in rows if r["registro"] == shift and "Auto Attendance" in r["area"]]
-		self.assertTrue(auto)
-		self.assertEqual(auto[0]["tipo"], "Advertencia")
+	def _run(self):
+		out = execute()
+		self.assertEqual(len(out), 5, "execute debe devolver (columns, data, message, chart, report_summary)")
+		columns, data, message, _chart, summary = out
+		return columns, data, message, summary
 
-	def test_report_timezone_rows_present(self):
-		# Siempre reporta el estado de la zona horaria global (OK o Error).
-		_, rows = execute()
-		tz = [r for r in rows if "Zona horaria global" in r["area"]]
-		self.assertTrue(tz)
-		self.assertIn(tz[0]["tipo"], ("OK", "Error"))
+	def test_shape_and_summary(self):
+		columns, data, message, summary = self._run()
+		# Seis columnas amigables (no una tabla técnica con más columnas).
+		self.assertEqual(
+			[c["fieldname"] for c in columns],
+			["tema", "estado", "problema", "consecuencia", "accion", "donde"],
+		)
+		self.assertTrue(isinstance(data, list) and data)
+		# Resumen con "Estado general" y cabecera HTML (semáforo).
+		labels = [s["label"] for s in summary]
+		self.assertIn("Estado general", labels)
+		self.assertIsInstance(message, str)
+		self.assertTrue(message.strip().startswith("<"))
+		# Cada fila lleva los campos operativos para RR. HH.
+		for r in data:
+			for k in ("tema", "estado", "problema"):
+				self.assertIn(k, r)
+
+	def test_distingue_incompleto_de_deshabilitado(self):
+		# Turno ACTIVADO pero SIN sincronización → "Incompleto" (bloquea el procesamiento del turno).
+		s_on = self._ensure_shift("MX QA AutoON NoSync", enable_auto=1, last_sync=None)
+		# Turno APAGADO → "Deshabilitado" (puede ser válido, no bloquea).
+		s_off = self._ensure_shift("MX QA AutoOFF", enable_auto=0)
+		_c, data, _m, _s = self._run()
+		inc = [r for r in data if s_on in r["problema"]]
+		off = [r for r in data if s_off in r["problema"]]
+		self.assertTrue(inc and any("Incompleto" in r["estado"] for r in inc))
+		self.assertTrue(off and any("Deshabilitado" in r["estado"] for r in off))
+
+	def test_temas_presentes(self):
+		_c, data, _m, _s = self._run()
+		temas = {r["tema"] for r in data}
+		# Deben existir los temas clave para RR. HH.
+		self.assertTrue(any("Procesamiento automático" in t for t in temas))
+		self.assertTrue(any("Turnos y marcajes" in t for t in temas))
+
+	def test_estado_general_refleja_severidad(self):
+		# El estado general debe ser uno de los tres veredictos legibles.
+		_c, _d, _m, summary = self._run()
+		general = next(s for s in summary if s["label"] == "Estado general")
+		self.assertIn(general["value"], ("No puede operar", "Opera con observaciones", "Listo para operar"))

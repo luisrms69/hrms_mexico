@@ -10,7 +10,9 @@
   "employee_checkin",
   "aviso_enviado_el",
   "escalamiento_enviado_el",
-  "aviso_turno_siguiente_el"
+  "aviso_turno_siguiente_el",
+  "llegada_tarde_aviso_el",
+  "atrasada_informada_el"
  ],
  "fields": [
   {
@@ -41,6 +43,20 @@
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "label": "Aviso por inicio de turno siguiente enviado el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "llegada_tarde_aviso_el",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Aviso de llegada tarde enviado el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "atrasada_informada_el",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Incidencia atrasada informada a RR. HH. el",
    "read_only": 1
   }
  ],

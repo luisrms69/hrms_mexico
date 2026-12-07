@@ -470,6 +470,44 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 		self.assertIn(emp.employee_name, blob)
 		self.assertIn("17:00", blob)  # hora esperada de salida (shift_end)
 
+	# ---------------------------------------------------------------- incidencia ATRASADA (recuperada tras interrupción)
+	BACKLOG_ASOF = "2026-03-18 10:00:00"  # > fin de turno (D 17:00) + 24 h
+
+	def test_backlog_rrhh_only_no_employee_no_escalation(self):
+		# Recuperada > 24 h después: informe SOLO a RR. HH., sin aviso urgente al empleado ni escalamiento.
+		email = self._ensure_user()
+		frappe.db.set_value("Employee", self.employee, "user_id", email)
+		self._set_settings(escalamiento_activo=1, horas_escalamiento=4, responsable_rrhh="Administrator")
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=self.BACKLOG_ASOF)
+		# Un único envío, solo a RR. HH. (NO al empleado).
+		self.assertEqual(len(self._alerts_for(c)), 1)
+		recips = self._recipients_for(c)
+		self.assertIn("Administrator", recips)
+		self.assertNotIn(email, recips)  # el empleado NO recibe aviso urgente atrasado
+		alert = self._alert(c)
+		self.assertTrue(alert.atrasada_informada_el)
+		# Sellada para que el flujo ordinario no dispare aviso al empleado ni escalamiento.
+		self.assertTrue(alert.aviso_enviado_el)
+		self.assertTrue(alert.escalamiento_enviado_el)
+
+	def test_backlog_dedup_and_no_later_escalation(self):
+		self._set_settings(escalamiento_activo=1, horas_escalamiento=4)
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=self.BACKLOG_ASOF)
+		alerts.check_open_journeys(as_of="2026-03-18 20:00:00")  # corrida posterior: no re-informa ni escala
+		self.assertEqual(len(self._alerts_for(c)), 1)
+
+	def test_recent_within_24h_still_alerts_employee(self):
+		# Frontera: recuperada el MISMO día (< 24 h) → flujo normal: el empleado SÍ recibe el aviso.
+		email = self._ensure_user()
+		frappe.db.set_value("Employee", self.employee, "user_id", email)
+		self._set_settings(responsable_rrhh="Administrator")
+		c = self._checkin(f"{D} 09:00:00", "IN")
+		alerts.check_open_journeys(as_of=AFTER)  # 17:30 del mismo día
+		self.assertIn(email, self._recipients_for(c))  # empleado notificado (vigente)
+		self.assertIsNone(self._alert(c).atrasada_informada_el)  # no es atrasada
+
 	# ---------------------------------------------------------------- aviso inmediato: inició el siguiente turno
 	# (tolerancia enorme para aislar el aviso de "turno siguiente" del aviso ordinario por fin de turno)
 	NEXT_IN = "2026-03-17 09:00:00"
