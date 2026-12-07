@@ -219,9 +219,116 @@ class TestMXAttendanceSummary(IntegrationTestCase):
 		doc = frappe.get_doc(
 			{
 				"doctype": "MX Attendance Summary",
-				"employee": self.employee,
 				"period_start": DAY,
 				"period_end": "2026-03-01",
+				"employee": self.employee,
 			}
 		)
 		self.assertRaises(frappe.ValidationError, doc.insert)
+
+	# ----------------------------------------------------------------- D2: consistencia con HRMS
+	def _ensure_shift_fl(self):
+		"""Shift Type con cálculo 'First Check-in and Last Check-out' (como el turno real del piloto)."""
+		name = "MX D2 FirstLast"
+		if not frappe.db.exists("Shift Type", name):
+			frappe.get_doc(
+				{
+					"doctype": "Shift Type",
+					"__newname": name,
+					"start_time": "09:00:00",
+					"end_time": "18:00:00",
+					"enable_auto_attendance": 0,
+					"determine_check_in_and_check_out": "Alternating entries as IN and OUT during the same shift",
+					"working_hours_calculation_based_on": "First Check-in and Last Check-out",
+				}
+			).insert(ignore_permissions=True)
+		return name
+
+	def _checkin_shift(self, dt, log_type, shift):
+		# default_shift → el hook nativo `fetch_shift` puebla shift/shift_start/shift_end (como staging).
+		frappe.db.set_value("Employee", self.employee, "default_shift", shift)
+		frappe.clear_document_cache("Employee", self.employee)
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Employee Checkin",
+					"employee": self.employee,
+					"time": dt,
+					"log_type": log_type,
+					"skip_auto_attendance": 1,
+				}
+			)
+			.insert()
+			.name
+		)
+
+	def test_d2_provisional_uses_shift_rules_not_defaults(self):
+		"""Con jornada con pausa de comida y turno 'First/Last', las horas provisionales deben seguir la
+		regla del turno (09→18 = 9 h), NO la regla 'Every Valid' por defecto (4+4 = 8 h)."""
+		from hrms.hr.doctype.employee_checkin.employee_checkin import calculate_working_hours
+
+		shift = self._ensure_shift_fl()
+		self._checkin_shift(f"{DAY} 09:00:00", "IN", shift)
+		self._checkin_shift(f"{DAY} 13:00:00", "OUT", shift)
+		self._checkin_shift(f"{DAY} 14:00:00", "IN", shift)
+		self._checkin_shift(f"{DAY} 18:00:00", "OUT", shift)
+		s = frappe.get_doc(
+			{
+				"doctype": "MX Attendance Summary",
+				"employee": self.employee,
+				"period_start": DAY,
+				"period_end": DAY,
+				"shift_type": shift,  # resumen acotado al turno
+			}
+		)
+		s.flags.as_of = f"{NEXT} 08:00:00"
+		s.insert()
+		row = s.days[0]
+		# Resultado esperado = el NATIVO con las reglas REALES del turno (First/Last).
+		logs = frappe.get_all(
+			"Employee Checkin",
+			filters={"employee": self.employee, "shift": shift},
+			fields=["time", "log_type", "shift_start", "shift_end"],
+			order_by="time asc",
+		)
+		native_fl, _i, _o = calculate_working_hours(
+			logs,
+			"Alternating entries as IN and OUT during the same shift",
+			"First Check-in and Last Check-out",
+		)
+		self.assertEqual(row.native_working_hours, round(float(native_fl), 2))
+		self.assertEqual(row.native_working_hours, 9.0)  # First/Last
+		self.assertNotEqual(row.native_working_hours, 8.0)  # NO la regla 'Every Valid' por defecto
+		# El método aplicado registrado refleja el del turno.
+		self.assertEqual(s.applied_calc_type, "First Check-in and Last Check-out")
+
+	def test_d2_attendance_existing_is_source_of_truth(self):
+		"""Si existe Attendance nativa del día, sus horas son la fuente (no se recalcula)."""
+		shift = self._ensure_shift_fl()
+		self._checkin_shift(f"{DAY} 09:00:00", "IN", shift)
+		self._checkin_shift(f"{DAY} 18:00:00", "OUT", shift)
+		frappe.get_doc(
+			{
+				"doctype": "Attendance",
+				"employee": self.employee,
+				"attendance_date": DAY,
+				"status": "Present",
+				"working_hours": 7.5,  # valor nativo arbitrario distinto del provisional
+				"shift": shift,
+				"company": self.company,
+			}
+		).insert(ignore_permissions=True).submit()
+		s = frappe.get_doc(
+			{
+				"doctype": "MX Attendance Summary",
+				"employee": self.employee,
+				"period_start": DAY,
+				"period_end": DAY,
+				"shift_type": shift,
+			}
+		)
+		s.flags.as_of = f"{NEXT} 08:00:00"
+		s.insert()
+		row = s.days[0]
+		self.assertEqual(row.native_working_hours, 7.5)  # de la Attendance, no recalculado
+		self.assertEqual(row.native_status, "Present")

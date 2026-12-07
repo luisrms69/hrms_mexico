@@ -147,8 +147,9 @@ class MXAttendanceSummary(Document):
 		"""Reconstruye `days` y los totales desde los marcajes/asistencias. No muta originales."""
 		as_of = get_datetime(as_of or getattr(self.flags, "as_of", None) or now_datetime())
 
-		self.applied_check_in_out_type = _DEFAULT_CHECK_IN_OUT_TYPE
-		self.applied_calc_type = _DEFAULT_CALC_TYPE
+		# Método aplicado (informativo): si el resumen está acotado a un turno, refleja SUS reglas;
+		# si abarca varios turnos, se resuelve por día en `_build_day_row` (ver _shift_calc_params).
+		self.applied_check_in_out_type, self.applied_calc_type = self._shift_calc_params(self.shift_type)
 
 		groups = self._group_checkins_by_day()
 		attendances = self._fetch_attendances()
@@ -167,6 +168,31 @@ class MXAttendanceSummary(Document):
 			self.append("days", row)
 
 		self._recompute_totals()
+
+	def _shift_calc_params(self, shift):
+		"""(check_in_out_type, calc_type) EFECTIVOS del `Shift Type` del día (D2).
+
+		Reutiliza la configuración nativa del turno para no producir un resultado distinto al de HRMS.
+		Sin turno —o si el turno no define el valor— se conservan los defaults DOCUMENTADOS para
+		registros sin turno (no se inventan reglas de jornada)."""
+		if not shift:
+			return _DEFAULT_CHECK_IN_OUT_TYPE, _DEFAULT_CALC_TYPE
+		cache = self.flags.setdefault("_calc_params_cache", {})
+		if shift not in cache:
+			row = (
+				frappe.db.get_value(
+					"Shift Type",
+					shift,
+					["determine_check_in_and_check_out", "working_hours_calculation_based_on"],
+					as_dict=True,
+				)
+				or frappe._dict()
+			)
+			cache[shift] = (
+				row.get("determine_check_in_and_check_out") or _DEFAULT_CHECK_IN_OUT_TYPE,
+				row.get("working_hours_calculation_based_on") or _DEFAULT_CALC_TYPE,
+			)
+		return cache[shift]
 
 	def _group_checkins_by_day(self):
 		"""Marcajes del periodo agrupados por (día efectivo, turno). Día efectivo = `shift_start` del
@@ -221,9 +247,10 @@ class MXAttendanceSummary(Document):
 			native_hours = flt(att.working_hours)
 			native_status = att.status
 		elif logs:
-			native_hours, _in, _out = calculate_working_hours(
-				logs, _DEFAULT_CHECK_IN_OUT_TYPE, _DEFAULT_CALC_TYPE
-			)
+			# Cálculo provisional con las reglas EFECTIVAS del turno del día (D2): no imponer reglas
+			# propias que difieran de HRMS. Sin turno → defaults documentados (ver _shift_calc_params).
+			cio, calc = self._shift_calc_params(shift)
+			native_hours, _in, _out = calculate_working_hours(logs, cio, calc)
 			native_hours = flt(native_hours)
 			native_status = None
 		else:
