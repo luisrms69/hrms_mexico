@@ -1,5 +1,39 @@
 # Changelog — hrms_mexico
 
+## [0.7.0] — 2026-12-06 — alertas por correo, llegada tarde, diagnóstico y D2
+
+### Added
+- **Alerta de llegada tarde** (marcaje real): primera entrada posterior a `start_time` +
+  `late_entry_grace_period` **nativos** del `Shift Type`, solo en turnos con `enable_late_entry_marking`;
+  un aviso por marcaje, sin escalamiento; destinatarios empleado + RR. HH. + supervisor opcional. Distingue
+  de la *falta de entrada* (no implementada). No introduce parámetros duplicados.
+- **Incidencias F01 atrasadas:** jornadas abiertas recuperadas > 24 h tras su vencimiento (p. ej. tras una
+  interrupción del scheduler) se **informan una sola vez a RR. HH.**, sin aviso urgente al empleado ni
+  escalamiento (campo de trazabilidad `MX Attendance Alert.atrasada_informada_el`).
+- Campos propios: `MX Attendance Alert.llegada_tarde_aviso_el`/`.atrasada_informada_el`;
+  `MX Attendance Settings.plantilla_llegada_tarde` (Email Template opcional; si falta, mensaje por defecto).
+
+### Changed
+- **Canal de alertas: correo electrónico nativo** (`frappe.sendmail(now=False)`) en lugar de
+  `Notification Log`. **Prepara** la fila en `Email Queue` y **respeta `mute_emails`** (bajo bloqueo queda
+  en *Not Sent*, no se envía). **Cadencia del job: 5 min** (cron `*/5`) para F01 + llegada tarde.
+- **F01:** ventana de búsqueda 3 → **14 días** para tolerar interrupciones del scheduler (dedup y
+  regularizaciones evitan re-avisos).
+- **Diagnóstico de configuración:** reporte rediseñado para RR. HH. (semáforo + tarjetas + agrupación por
+  tema con Problema/Consecuencia/Qué hacer/Dónde; severidades error/incompleto/deshabilitado/advertencia/
+  correcto/sin verificar). Sin nuevos DocTypes.
+
+### Fixed
+- **D2 — cálculo provisional de `MX Attendance Summary`:** cuando no existe Attendance nativa, usa las
+  reglas **efectivas** del `Shift Type` (`determine_check_in_and_check_out`,
+  `working_hours_calculation_based_on`) en lugar de parámetros fijos, para no diferir de HRMS. La
+  Attendance existente sigue siendo la fuente principal; sin turno se conservan los defaults documentados.
+
+### Pending / despliegue
+- Requiere `bench migrate` (3 campos nuevos + reconciliación de `scheduler_events`). No cambia el bloqueo
+  de envío: el no-envío lo gobierna `mute_emails` del sitio (no modificado). Retirar `mute_emails` sin
+  purgar la cola `Not Sent` acumulada provocaría una ráfaga (comportamiento nativo de Frappe).
+
 ## [0.6.1] — 2026-12-03 — hotfix: alta de Check-in del propio empleado
 
 ### Fixed
