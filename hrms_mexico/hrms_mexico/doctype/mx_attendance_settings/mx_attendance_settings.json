@@ -36,7 +36,13 @@
   "aviso_ausencia_activa",
   "ausencia_notificar_empleado",
   "ausencia_escalamiento_activo",
-  "plantilla_ausencia"
+  "plantilla_ausencia",
+  "section_omision",
+  "aviso_omision_entrada_activa",
+  "omision_tolerancia_minutos",
+  "omision_notificar_empleado",
+  "omision_escalamiento_activo",
+  "plantilla_omision"
  ],
  "fields": [
   {
@@ -249,6 +255,50 @@
    "fieldname": "plantilla_ausencia",
    "fieldtype": "Link",
    "label": "Plantilla — ausencia total",
+   "options": "Email Template"
+  },
+  {
+   "fieldname": "section_omision",
+   "fieldtype": "Section Break",
+   "label": "Avisos de omisión de entrada"
+  },
+  {
+   "default": "0",
+   "description": "Activa el aviso de omisión de entrada (día laborable con turno; el inicio de turno + tolerancia ya pasó y el empleado no ha registrado entrada). Intra-día; independiente de la llegada tarde y de la ausencia total.",
+   "fieldname": "aviso_omision_entrada_activa",
+   "fieldtype": "Check",
+   "label": "Aviso de omisión de entrada activo"
+  },
+  {
+   "default": "30",
+   "depends_on": "eval:doc.aviso_omision_entrada_activa",
+   "description": "Minutos tras el inicio del turno sin registro de entrada antes de avisar. Independiente de la tolerancia de llegada tarde (nativa del Shift Type).",
+   "fieldname": "omision_tolerancia_minutos",
+   "fieldtype": "Int",
+   "label": "Tolerancia de omisión (minutos tras inicio de turno)"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.aviso_omision_entrada_activa",
+   "description": "Incluir al empleado como destinatario (además del responsable de RR. HH.). El responsable de RR. HH. siempre recibe; el supervisor según 'Notificar al supervisor'.",
+   "fieldname": "omision_notificar_empleado",
+   "fieldtype": "Check",
+   "label": "Notificar también al empleado"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.aviso_omision_entrada_activa",
+   "description": "Escala el aviso de omisión si no se atiende (reutiliza 'Horas para escalar' y el usuario de escalamiento). Se detiene si el empleado registra su entrada.",
+   "fieldname": "omision_escalamiento_activo",
+   "fieldtype": "Check",
+   "label": "Escalamiento de omisión activo"
+  },
+  {
+   "depends_on": "eval:doc.aviso_omision_entrada_activa",
+   "description": "Email Template para el aviso de omisión de entrada. Vacío = mensaje por defecto del sistema.",
+   "fieldname": "plantilla_omision",
+   "fieldtype": "Link",
+   "label": "Plantilla — omisión de entrada",
    "options": "Email Template"
   }
  ],

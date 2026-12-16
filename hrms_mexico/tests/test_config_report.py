@@ -99,7 +99,16 @@ class TestConfigReport(IntegrationTestCase):
 			else frappe.new_doc("MX Attendance Settings")
 		)
 		s.company = company
-		base = dict(alerta_activa=0, responsable_rrhh="Administrator", aviso_ausencia_activa=0)
+		# Reset de plantillas (Link) para no arrastrar referencias colgantes entre tests (sin aislamiento
+		# por rollback en este banco): otro test deja una plantilla inexistente y rompería el save aquí.
+		base = dict(
+			alerta_activa=0,
+			responsable_rrhh="Administrator",
+			aviso_ausencia_activa=0,
+			aviso_omision_entrada_activa=0,
+			plantilla_ausencia=None,
+			plantilla_omision=None,
+		)
 		base.update(kw)
 		for k, v in base.items():
 			setattr(s, k, v)
@@ -139,3 +148,26 @@ class TestConfigReport(IntegrationTestCase):
 		_c, data, _m, _s = self._run()
 		filas = [r for r in data if "plantilla de ausencia total" in r["problema"]]
 		self.assertTrue(filas and any("Advertencia" in r["estado"] for r in filas))
+
+	# ---------------------------------------------------------------- aviso de omisión de entrada
+	def test_omision_desactivada_por_defecto_es_deshabilitado(self):
+		self._set_settings(aviso_omision_entrada_activa=0)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "omisión de entrada desactivado" in r["problema"]]
+		self.assertTrue(filas and all("Deshabilitado" in r["estado"] for r in filas))
+
+	def test_omision_activa_sin_responsable_es_error(self):
+		s = self._set_settings(aviso_omision_entrada_activa=1)
+		frappe.db.set_value("MX Attendance Settings", s.name, "responsable_rrhh", None)
+		frappe.clear_document_cache("MX Attendance Settings", s.name)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "omisión de entrada activo SIN responsable" in r["problema"]]
+		self.assertTrue(filas and any("Error" in r["estado"] for r in filas))
+
+	def test_omision_escalamiento_incompleto(self):
+		self._set_settings(
+			aviso_omision_entrada_activa=1, omision_escalamiento_activo=1, horas_escalamiento=0
+		)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "escalamiento de omisión activo sin" in r["problema"]]
+		self.assertTrue(filas and any("Incompleto" in r["estado"] for r in filas))

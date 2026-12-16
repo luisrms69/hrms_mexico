@@ -276,12 +276,13 @@ override_whitelisted_methods = {
 
 # F01 (Etapa 3) — alertas por jornada abierta (salida olvidada). Cada hora.
 scheduler_events = {
-	# Incidencias de asistencia (salida olvidada F01 + llegada tarde + ausencia total) cada 5 minutos.
+	# Incidencias de asistencia (F01 + llegada tarde + ausencia total + omisión de entrada) cada 5 minutos.
 	"cron": {
 		"*/5 * * * *": [
 			"hrms_mexico.alerts.check_open_journeys",
 			"hrms_mexico.alerts.check_late_arrivals",
 			"hrms_mexico.alerts.check_total_absences",
+			"hrms_mexico.alerts.check_missing_entries",
 		],
 	},
 }

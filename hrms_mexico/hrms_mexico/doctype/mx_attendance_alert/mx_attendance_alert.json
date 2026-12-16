@@ -18,7 +18,9 @@
   "shift",
   "attendance",
   "ausencia_avisada_el",
-  "ausencia_escalamiento_el"
+  "ausencia_escalamiento_el",
+  "omision_entrada_avisada_el",
+  "omision_escalamiento_el"
  ],
  "fields": [
   {
@@ -67,6 +69,19 @@
    "fieldname": "ausencia_escalamiento_el",
    "fieldtype": "Datetime",
    "label": "Ausencia — escalamiento enviado el",
+   "read_only": 1
+  },
+  {
+   "description": "Sello de dedup del aviso de omisión de entrada (independiente de la ausencia; misma clave natural employee+attendance_date+shift).",
+   "fieldname": "omision_entrada_avisada_el",
+   "fieldtype": "Datetime",
+   "label": "Omisión de entrada informada el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "omision_escalamiento_el",
+   "fieldtype": "Datetime",
+   "label": "Omisión de entrada — escalamiento enviado el",
    "read_only": 1
   },
   {

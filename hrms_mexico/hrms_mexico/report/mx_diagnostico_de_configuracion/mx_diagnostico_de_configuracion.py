@@ -274,6 +274,9 @@ def _tema_alertas():
 				"ausencia_escalamiento_activo",
 				"horas_escalamiento",
 				"plantilla_ausencia",
+				"aviso_omision_entrada_activa",
+				"omision_escalamiento_activo",
+				"plantilla_omision",
 			],
 			as_dict=True,
 		)
@@ -368,11 +371,63 @@ def _tema_alertas():
 					donde,
 				)
 			)
+		# Aviso de OMISIÓN DE ENTRADA (intra-día; independiente; apagado por defecto).
+		if s.aviso_omision_entrada_activa and not s.responsable_rrhh:
+			out.append(
+				_f(
+					T,
+					"error",
+					_("Empresa «{0}»: aviso de omisión de entrada activo SIN responsable de RR. HH.").format(
+						company
+					),
+					_("Con el aviso de omisión activo pero sin responsable, no se prepara ni envía ninguno."),
+					_("Asignar «Responsable de RR. HH.» o desactivar «Aviso de omisión de entrada activo»."),
+					donde,
+				)
+			)
+		elif s.aviso_omision_entrada_activa:
+			out.append(
+				_f(
+					T,
+					"ok",
+					_("Empresa «{0}»: aviso de omisión de entrada activo con responsable.").format(company),
+					donde=donde,
+				)
+			)
+			if s.omision_escalamiento_activo and not s.horas_escalamiento:
+				out.append(
+					_f(
+						T,
+						"incompleto",
+						_("Empresa «{0}»: escalamiento de omisión activo sin «Horas para escalar».").format(
+							company
+						),
+						_("El escalamiento no se dispararía por falta del umbral de horas."),
+						_("Fijar «Horas para escalar» (> 0) o desactivar el escalamiento de omisión."),
+						donde,
+					)
+				)
+		else:
+			out.append(
+				_f(
+					T,
+					"deshabilitado",
+					_("Empresa «{0}»: aviso de omisión de entrada desactivado.").format(company),
+					_(
+						"No se preparan avisos por omisión de entrada (turno iniciado sin registro de entrada)."
+					),
+					_(
+						"Activar «Aviso de omisión de entrada activo» cuando se autorice su uso (apagado por defecto)."
+					),
+					donde,
+				)
+			)
 		# Plantillas referenciadas pero inexistentes → advertencia (usaría el mensaje por defecto).
 		for campo, tpl in (
 			("aviso", s.plantilla_aviso),
 			("escalamiento", s.plantilla_escalamiento),
 			("ausencia total", s.plantilla_ausencia),
+			("omisión de entrada", s.plantilla_omision),
 		):
 			if tpl and not frappe.db.exists("Email Template", tpl):
 				out.append(
