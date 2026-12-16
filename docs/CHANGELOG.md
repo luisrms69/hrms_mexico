@@ -1,6 +1,6 @@
 # Changelog — hrms_mexico
 
-## [Unreleased] — avisos de ausencia/omisión + regularización simplificada
+## [0.8.0] — 2026-12-16 — avisos de ausencia/omisión + regularización simplificada
 
 ### Added
 - **Aviso de ausencia total:** detecta días laborables con turno y **sin ningún marcaje** consumiendo la
