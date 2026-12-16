@@ -291,10 +291,9 @@ class TestTotalAbsenceAlerts(IntegrationTestCase):
 				"company": self.company,
 				"from_date": D,
 				"to_date": D,
-				"reason": "On Duty",
+				"reason": "Salida olvidada",
 				"include_holidays": 1,
-				"custom_mx_categoria": "Salida olvidada",
-				"custom_mx_minutos_reconocidos": 480,
+				"explanation": "Regularización de prueba",
 			}
 		).insert(ignore_permissions=True).submit()
 		auto = frappe.db.get_value(

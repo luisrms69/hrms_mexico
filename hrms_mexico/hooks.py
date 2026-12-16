@@ -184,6 +184,16 @@ fixtures = [
 					"Employee Checkin-employee-set_only_once",
 					"Employee Checkin-time-set_only_once",
 					"Employee Checkin-log_type-set_only_once",
+					# Motivo de incidencia MX: amplía las opciones del `reason` nativo (Customize Form),
+					# conservando las nativas.
+					"Attendance Request-reason-options",
+					# Simplificación del formulario (MVP 21-dic): renombra la fecha y oculta campos que el
+					# empleado no captura (se autocompletan en servidor). Ver overrides.attendance_request.
+					"Attendance Request-from_date-label",
+					"Attendance Request-to_date-hidden",
+					"Attendance Request-shift-hidden",
+					"Attendance Request-half_day-hidden",
+					"Attendance Request-include_holidays-hidden",
 				],
 			]
 		],
@@ -232,6 +242,7 @@ doc_events = {
 		"on_trash": "hrms_mexico.overrides.employee_checkin.block_delete",
 	},
 	"Attendance Request": {
+		"before_validate": "hrms_mexico.overrides.attendance_request.before_validate",
 		"validate": "hrms_mexico.overrides.attendance_request.validate",
 		"before_submit": "hrms_mexico.overrides.attendance_request.before_submit",
 	},

@@ -89,10 +89,29 @@ class TestPeriodClosure(IntegrationTestCase):
 		super().setUpClass()
 		cls.company = _ensure_company()
 		_ensure_holiday_list(cls.company)
+		cls.shift = cls._ensure_shift("MX CLOSURE 09-17")
 		frappe.db.commit()  # nosemgrep -- datos base del test
+
+	@staticmethod
+	def _ensure_shift(name):
+		# Turno de 8 h (09-17) → la jornada programada reconocida es 480 min (MVP, ADR-0005).
+		if not frappe.db.exists("Shift Type", name):
+			frappe.get_doc(
+				{
+					"doctype": "Shift Type",
+					"__newname": name,
+					"start_time": "09:00:00",
+					"end_time": "17:00:00",
+					"enable_auto_attendance": 0,
+				}
+			).insert(ignore_permissions=True)
+		return name
 
 	def setUp(self):
 		self.employee = _ensure_employee(f"MXC {frappe.generate_hash(length=8)}", self.company)
+		# Turno por defecto → `recognition` deriva la jornada programada (480 min) del día regularizado.
+		frappe.db.set_value("Employee", self.employee, "default_shift", self.shift)
+		frappe.clear_document_cache("Employee", self.employee)
 
 	# ------------------------------------------------------------------ helpers
 	def _attendance(self, date, status="Present", submit=True):
@@ -197,11 +216,9 @@ class TestPeriodClosure(IntegrationTestCase):
 				"company": self.company,
 				"from_date": date,
 				"to_date": date,
-				"reason": "On Duty",
+				"reason": "Salida olvidada",
 				"include_holidays": 1,
 				"explanation": "prueba",
-				"custom_mx_categoria": "Salida olvidada",
-				"custom_mx_minutos_reconocidos": minutos,
 				"custom_mx_rectifica_a": rectifica_a,
 			}
 		)
@@ -217,8 +234,9 @@ class TestPeriodClosure(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Attendance Request", original.name, "docstatus"), 1)
 		self.assertEqual(rect.custom_mx_rectifica_a, original.name)
 		self.assertEqual(rect.custom_mx_rectificado_por, frappe.session.user)
-		# El resultado operativo vigente son los minutos de la rectificación (más reciente).
-		self.assertEqual(recognition.recognized_minutes_for(self.employee, OPEN_DAY), 300)
+		# MVP: el reconocimiento deriva de la JORNADA PROGRAMADA del turno (480 min, turno 09-17), no de
+		# minutos capturados. Con una regularización MX aprobada que cubre el día, se reconoce la jornada.
+		self.assertEqual(recognition.recognized_minutes_for(self.employee, OPEN_DAY), 480)
 
 	def test_ordinary_overlap_still_blocked(self):
 		self._mx_request(OPEN_DAY, 480)

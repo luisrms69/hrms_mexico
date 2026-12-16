@@ -67,10 +67,29 @@ class TestAttendanceRegularization(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.company = _ensure_company()
+		cls.shift = cls._ensure_shift("MX REG 09-17")
 		frappe.db.commit()  # nosemgrep -- datos base del test
+
+	@staticmethod
+	def _ensure_shift(name):
+		# Turno de 8 h (09-17) → jornada programada reconocida = 480 min (MVP, ADR-0005).
+		if not frappe.db.exists("Shift Type", name):
+			frappe.get_doc(
+				{
+					"doctype": "Shift Type",
+					"__newname": name,
+					"start_time": "09:00:00",
+					"end_time": "17:00:00",
+					"enable_auto_attendance": 0,
+				}
+			).insert(ignore_permissions=True)
+		return name
 
 	def setUp(self):
 		self.employee = _ensure_employee(f"MXR {frappe.generate_hash(length=8)}", self.company)
+		# Turno por defecto → `recognition` deriva la jornada programada del día regularizado.
+		frappe.db.set_value("Employee", self.employee, "default_shift", self.shift)
+		frappe.clear_document_cache("Employee", self.employee)
 
 	# ---------------------------------------------------------------- helpers
 	def _checkin(self, dt, log_type):
@@ -89,7 +108,7 @@ class TestAttendanceRegularization(IntegrationTestCase):
 		)
 
 	def _attendance_request(
-		self, categoria="Salida olvidada", minutos=480, from_date=DAY, to_date=DAY, submit=True
+		self, reason="Salida olvidada", from_date=DAY, to_date=DAY, submit=True, half_day=0
 	):
 		doc = frappe.get_doc(
 			{
@@ -98,11 +117,11 @@ class TestAttendanceRegularization(IntegrationTestCase):
 				"company": self.company,
 				"from_date": from_date,
 				"to_date": to_date,
-				"reason": "On Duty",
+				"reason": reason,  # motivo nativo; los motivos de incidencia MX disparan la regularización
 				"include_holidays": 1,
 				"explanation": "Prueba de regularización",
-				"custom_mx_categoria": categoria,
-				"custom_mx_minutos_reconocidos": minutos,
+				"half_day": half_day,
+				"half_day_date": from_date if half_day else None,
 			}
 		)
 		doc.insert(ignore_permissions=True)
@@ -131,9 +150,9 @@ class TestAttendanceRegularization(IntegrationTestCase):
 				"company": self.company,
 				"from_date": DAY,
 				"to_date": "2026-03-10",
-				"reason": "On Duty",
+				"reason": "Salida olvidada",
 				"include_holidays": 1,
-				"custom_mx_categoria": "Salida olvidada",
+				"explanation": "Prueba de regularización",
 			}
 		)
 		self.assertRaises(frappe.ValidationError, doc.insert)
@@ -155,22 +174,82 @@ class TestAttendanceRegularization(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Attendance Request", doc.name))
 
 	def test_recognized_minutes_from_approved_request(self):
-		self._attendance_request(minutos=480)
+		# MVP: se reconoce la jornada PROGRAMADA del turno (09-17 = 480 min), no un valor capturado.
+		self._attendance_request()
 		self.assertEqual(recognition.recognized_minutes_for(self.employee, DAY), 480)
 
+	def test_half_day_recognizes_half_scheduled(self):
+		# Regularización MX de media jornada → la mitad de la jornada programada (240 min).
+		self._attendance_request(half_day=1)
+		self.assertEqual(recognition.recognized_minutes_for(self.employee, DAY), 240)
+
 	def test_non_mx_request_is_not_recognized(self):
-		self._attendance_request(categoria="", minutos=0)  # sin categoría MX
+		self._attendance_request(reason="On Duty")  # motivo nativo, no MX
 		self.assertIsNone(recognition.recognized_minutes_for(self.employee, DAY))
 
-	def test_authorizer_recorded_on_approval(self):
+	def test_approver_in_native_traceability(self):
+		# Ya no hay Custom Field de autorizador: el aprobador queda en la trazabilidad nativa (el submit
+		# lo realiza el usuario autenticado → `modified_by`); la solicitud aprobada queda docstatus=1.
 		doc = self._attendance_request()
-		self.assertEqual(doc.custom_mx_autorizador, frappe.session.user)
+		self.assertEqual(doc.docstatus, 1)
+		self.assertEqual(
+			frappe.db.get_value("Attendance Request", doc.name, "modified_by"), frappe.session.user
+		)
+
+	def test_simplified_form_autofills_to_date_and_shift(self):
+		# Formulario simplificado: el empleado solo captura fecha, motivo y explicación. El hook
+		# `before_validate` autocompleta `to_date` (oculto+obligatorio nativo) y `shift` (oculto) ANTES del
+		# chequeo de obligatorios → no hay obligatorio-oculto que bloquee la interfaz. Se prueba el hook
+		# directamente (sin insertar) para no acoplar a la maquinaria nativa de festivos.
+		from frappe.utils import getdate
+
+		from hrms_mexico.overrides import attendance_request as ar
+
+		doc = frappe.get_doc(
+			{
+				"doctype": "Attendance Request",
+				"employee": self.employee,
+				"company": self.company,
+				"from_date": DAY,
+				"reason": "Salida olvidada",
+				"explanation": "Olvidé marcar salida",
+			}
+		)
+		self.assertFalse(doc.get("to_date"))
+		self.assertFalse(doc.get("shift"))
+		ar.before_validate(doc)
+		self.assertEqual(getdate(doc.to_date), getdate(DAY))  # «Hasta la fecha» = misma fecha
+		self.assertEqual(doc.shift, self.shift)  # turno del día autoobtenido
+
+	def test_employee_can_send_to_review_but_not_approve(self):
+		# Un usuario Employee SIN privilegios: crea y envía a revisión su solicitud (borrador, docstatus 0),
+		# pero NO puede aprobarla/autoaprobarse (submit) — ni por GUI ni por API (submit() es la ruta común).
+		from hrms_mexico.tests.utils import as_user, ensure_employee_user
+
+		email = ensure_employee_user(self.employee)
+		with as_user(email):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Attendance Request",
+					"employee": self.employee,
+					"company": self.company,
+					"from_date": DAY,
+					"to_date": DAY,
+					"reason": "Salida olvidada",
+					"explanation": "Olvidé marcar mi salida",
+					"include_holidays": 1,
+				}
+			)
+			doc.insert()  # como Employee (sin ignore_permissions): crear/enviar a revisión = permitido
+			self.assertEqual(doc.docstatus, 0)  # queda en borrador (no aprobado)
+			self.assertRaises(frappe.PermissionError, doc.submit)  # aprobar/autoaprobar = denegado
+		self.assertEqual(frappe.db.get_value("Attendance Request", doc.name, "docstatus"), 0)
 
 	def test_substitution_in_summary_replaces_not_adds(self):
-		# Jornada de 4h (09-13) + regularización de 480 min -> 8h (sustituye, no 12).
+		# Jornada de 4h (09-13) + regularización MX -> jornada programada 8h (sustituye, no 12).
 		self._checkin(f"{DAY} 09:00:00", "IN")
 		self._checkin(f"{DAY} 13:00:00", "OUT")
-		self._attendance_request(minutos=480)
+		self._attendance_request()
 		s = self._summary()
 		row = next(d for d in s.days if str(d.date) == DAY)
 		self.assertEqual(row.recognized_minutes, 480)
@@ -180,7 +259,7 @@ class TestAttendanceRegularization(IntegrationTestCase):
 	def test_original_checkin_preserved(self):
 		c_in = self._checkin(f"{DAY} 09:00:00", "IN")
 		before = frappe.db.get_value("Employee Checkin", c_in, ["time", "log_type"], as_dict=True)
-		self._attendance_request(minutos=480)
+		self._attendance_request()
 		after = frappe.db.get_value("Employee Checkin", c_in, ["time", "log_type"], as_dict=True)
 		self.assertEqual(before, after)
 
@@ -238,4 +317,4 @@ class TestAttendanceRegularization(IntegrationTestCase):
 	def test_no_regularization_on_closed_date(self):
 		# ADR-0009: no se admite regularizar una fecha ya consolidada en un resumen definitivo.
 		self._confirmed_summary()  # cierra DAY para el empleado
-		self.assertRaises(frappe.ValidationError, self._attendance_request, minutos=480)
+		self.assertRaises(frappe.ValidationError, self._attendance_request)

@@ -99,12 +99,45 @@ modalidad **reforzada con OTP** queda pendiente de habilitar un canal verificado
 
 ---
 
+## Avisos de asistencia por correo (scheduler)
+
+`hrms_mexico/alerts.py` prepara avisos por **correo nativo** (`frappe.sendmail`, `now=False` → `Email
+Queue`; respeta `mute_emails`). Job cada 5 min (`hooks.scheduler_events`, cron `*/5`). Configuración y
+plantillas por empresa en `MX Attendance Settings`. Dedup/estado en `MX Attendance Alert`.
+
+| Aviso | Entrada (nativa) | Momento | Destinatarios | Dedup |
+|---|---|---|---|---|
+| Jornada abierta (F01) + escalamiento + atrasada | `Employee Checkin` IN sin OUT | tras fin de turno + tolerancia | empleado + RR. HH. (+supervisor/adicional) | `employee_checkin` |
+| Llegada tarde | 1ª entrada tardía (tolerancia nativa del Shift Type) | tras el marcaje | empleado + RR. HH. | `employee_checkin` |
+| **Ausencia total** | `Attendance` `status=Absent` (docstatus 1) | fin de día (auto-attendance) | RR. HH. (+empleado/supervisor opc.) | clave natural empleado+fecha+turno |
+| **Omisión de entrada** | turno programado sin IN | **intra-día**, tras inicio+tolerancia | RR. HH. (+empleado/supervisor opc.) | clave natural (sellos propios) |
+
+Festivos/descansos/permisos se excluyen reutilizando la **API nativa** (`should_mark_attendance`,
+`get_assigned_employees`, `get_employee_shift`) y las regularizaciones MX. **No** se crean marcajes.
+Diagnóstico: reporte `MX Diagnóstico de Configuración`.
+
+## Regularización de asistencia (`Attendance Request` nativo)
+
+Correcciones vía `Attendance Request` nativo + hooks MX (ADR-0005/0009), sin tocar el core ni los marcajes.
+Formulario del empleado simplificado: **Fecha de la incidencia** (`from_date`), **Motivo** (`reason`
+nativo ampliado por Customize Form con motivos de incidencia MX), **Explicación** (obligatoria) y
+**Evidencia** (opcional, solo Desk). `to_date`/`shift`/`half_day`/`include_holidays` se ocultan (Property
+Setters) y se autocompletan en servidor (`before_validate`: `to_date`=fecha, `shift`=turno del día). El
+**reconocimiento** de jornada (seam `recognition`) usa la **jornada programada** del turno (completa/media),
+sustituyendo (no sumando) las horas nativas en el `MX Attendance Summary`. **Aprobación** = `submit`
+nativo, reservado a RR. HH. por DocPerm (el rol Employee **no** puede aprobar/autoaprobarse); aprobador en
+la trazabilidad nativa (Workflow/`Version`).
+
+---
+
 ## Decisiones relacionadas
 
 | ADR | Tema |
 |---|---|
 | [0000](../adr/0000-estado-inicial-app.md) | Estado inicial del app |
+| [0003](../adr/0003-trazabilidad-y-auditoria.md) | Trazabilidad y auditoría (aprobador nativo) |
 | [0004](../adr/0004-resumen-jornada-mx-attendance-summary.md) | `MX Attendance Summary` (documento individual) |
+| [0005](../adr/0005-correcciones-via-attendance-request.md) | Correcciones vía `Attendance Request` (regularización simplificada) |
 | [0006](../adr/0006-acuse-empleado-mx-attendance-acknowledgement.md) | Acuse del empleado (declaración) |
 | [0009](../adr/0009-cierre-definitivo-no-rectificable.md) | Cierre definitivo (no rectificable) |
 | [0010](../adr/0010-firma-electronica-simple-reforzada.md) | Firma electrónica simple reforzada |

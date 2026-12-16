@@ -4,12 +4,15 @@
 """Regularización y rectificación de asistencia sobre `Attendance Request` nativo (ADR-0005/0009).
 
 Se reutiliza el DocType nativo `Attendance Request` (submittable; el *submit* nativo es la aprobación
-de RR. HH.). `hrms_mexico` añade por Custom Fields la categoría MX, los minutos reconocidos, la
-evidencia, el autorizador y —para R8— el vínculo de rectificación, aplicando reglas por hooks y una
-subclase, **sin** modificar el core ni los `Employee Checkin`:
+de RR. HH.). El **motivo** es el campo **nativo** `reason`, ampliado por Customize Form con los motivos
+de incidencia MX (`recognition.MX_REGULARIZATION_REASONS`); una solicitud con uno de esos motivos es una
+**regularización MX**. `hrms_mexico` añade por Custom Fields solo la evidencia y —para R8— el vínculo de
+rectificación (interno), aplicando reglas por hooks y una subclase, **sin** modificar el core ni los
+`Employee Checkin`:
 
 - **Una fecha por solicitud** cuando es una regularización MX.
-- **Autorizador** al aprobar (submit).
+- **Explicación obligatoria** en regularizaciones MX.
+- **Aprobador:** trazabilidad **nativa** del Workflow / historial (ya no se usa un Custom Field de autorizador).
 - **R7:** ninguna solicitud (ordinaria ni rectificación) puede abarcar fechas de un periodo cerrado.
 - **R8 (solo antes del cierre):** una rectificación es una **nueva** `Attendance Request` vinculada a
   la original (`custom_mx_rectifica_a`); la original queda intacta y aprobada. El solapamiento nativo
@@ -23,20 +26,63 @@ from frappe.utils import add_days, date_diff, format_date, getdate
 from hrms.hr.doctype.attendance_request.attendance_request import AttendanceRequest
 
 from hrms_mexico.overrides.attendance import periodo_cerrado
+from hrms_mexico.recognition import MX_REGULARIZATION_REASONS
 
 
 def _is_mx_regularization(doc) -> bool:
-	return bool(doc.get("custom_mx_categoria"))
+	"""Regularización MX = el motivo nativo `reason` es uno de los motivos de incidencia MX."""
+	return doc.get("reason") in MX_REGULARIZATION_REASONS
 
 
 # --------------------------------------------------------------------------- doc_events
 
 
+def before_validate(doc, method=None):
+	"""Autocompletado del formulario simplificado (campos ocultos que el empleado no captura), ANTES de las
+	validaciones nativas y del chequeo de obligatorios → no hay obligatorio-oculto que pueda bloquear la UI.
+
+	- `to_date` = `from_date` cuando viene vacío (la solicitud abarca una sola fecha; no se sobreescribe si
+	  llega provisto, p. ej. un rango por API no-MX).
+	- `shift` = turno asignado al empleado en la fecha (solo regularizaciones MX; mejora la precisión de
+	  periodo cerrado/resumen). Solo cuando viene vacío; vía API nativa, sin tocar marcajes.
+	"""
+	if doc.get("from_date") and not doc.get("to_date"):
+		doc.to_date = doc.from_date
+	if _is_mx_regularization(doc) and doc.get("from_date") and not doc.get("shift"):
+		shift = _scheduled_shift_on(doc.employee, doc.from_date)
+		if shift:
+			doc.shift = shift
+
+
+def _scheduled_shift_on(employee, date):
+	"""Turno (Shift Type) asignado al empleado en `date`, vía API nativa (`get_employee_shift`), o None."""
+	from frappe.utils import get_datetime
+	from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
+
+	sd = get_employee_shift(employee, get_datetime(f"{getdate(date)} 12:00:00"), consider_default_shift=True)
+	if sd and sd.get("shift_type"):
+		return sd.shift_type.name
+	return None
+
+
 def validate(doc, method=None):
-	"""Reglas MX: una fecha, rectificación válida y prohibición de fechas cerradas."""
+	"""Reglas MX: una fecha, explicación obligatoria, rectificación válida y prohibición de fechas cerradas."""
 	_validate_una_fecha_mx(doc)
+	_validate_explicacion_mx(doc)
 	_validate_rectificacion(doc)
 	_bloquear_fechas_cerradas(doc)
+
+
+def _validate_explicacion_mx(doc):
+	"""La regularización MX exige explicación (el `explanation` nativo). Se valida en servidor para que
+	aplique por igual en Desk, PWA y API, sin Property Setter sobre el campo nativo."""
+	if not _is_mx_regularization(doc):
+		return
+	if not (doc.get("explanation") or "").strip():
+		frappe.throw(
+			_("Indique una explicación de la incidencia para la regularización."),
+			title=_("Explicación requerida"),
+		)
 
 
 def _validate_una_fecha_mx(doc):
@@ -82,7 +128,7 @@ def _validate_rectificacion(doc):
 	original = frappe.db.get_value(
 		"Attendance Request",
 		rect,
-		["docstatus", "employee", "from_date", "to_date", "custom_mx_categoria"],
+		["docstatus", "employee", "from_date", "to_date", "reason"],
 		as_dict=True,
 	)
 	if not original:
@@ -94,8 +140,10 @@ def _validate_rectificacion(doc):
 			_("La rectificación debe ser del mismo empleado que la solicitud original."),
 			title=_("Rectificación"),
 		)
-	if not original.custom_mx_categoria:
-		frappe.throw(_("Solo se rectifican regularizaciones MX (con categoría)."), title=_("Rectificación"))
+	if original.reason not in MX_REGULARIZATION_REASONS:
+		frappe.throw(
+			_("Solo se rectifican regularizaciones MX (motivo de incidencia)."), title=_("Rectificación")
+		)
 	# Evitar rectificaciones contradictorias: una sola rectificación activa por original.
 	otra = frappe.db.exists(
 		"Attendance Request",
@@ -113,9 +161,8 @@ def _validate_rectificacion(doc):
 
 
 def before_submit(doc, method=None):
-	"""Registra autorizador (regularización) y responsable de la rectificación."""
-	if _is_mx_regularization(doc) and not doc.get("custom_mx_autorizador"):
-		doc.custom_mx_autorizador = frappe.session.user
+	"""Registra el responsable de la rectificación. El **aprobador** de la solicitud ordinaria queda en la
+	trazabilidad **nativa** (Workflow / `Version` / submitter), sin Custom Field de autorizador."""
 	if doc.get("custom_mx_rectifica_a") and not doc.get("custom_mx_rectificado_por"):
 		doc.custom_mx_rectificado_por = frappe.session.user
 

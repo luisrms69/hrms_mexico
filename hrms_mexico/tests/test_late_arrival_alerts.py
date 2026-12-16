@@ -235,10 +235,9 @@ class TestLateArrivalAlerts(IntegrationTestCase):
 				"company": self.company,
 				"from_date": D,
 				"to_date": D,
-				"reason": "On Duty",
+				"reason": "Error de marcaje",
 				"include_holidays": 1,
-				"custom_mx_categoria": "Error de marcaje",
-				"custom_mx_minutos_reconocidos": 0,
+				"explanation": "Regularización de prueba",
 			}
 		).insert(ignore_permissions=True).submit()
 		alerts.check_late_arrivals(as_of=f"{D} 09:00:00")

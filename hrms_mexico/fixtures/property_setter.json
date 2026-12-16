@@ -34,5 +34,77 @@
   "property_type": "Check",
   "value": "1",
   "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-reason-options",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "reason",
+  "property": "options",
+  "property_type": "Text",
+  "value": "Work From Home\nOn Duty\nSalida olvidada\nEntrada olvidada\nError de marcaje\nOmisión de marcaje\nOtro",
+  "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-from_date-label",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "from_date",
+  "property": "label",
+  "property_type": "Data",
+  "value": "Fecha de la incidencia",
+  "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-to_date-hidden",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "to_date",
+  "property": "hidden",
+  "property_type": "Check",
+  "value": "1",
+  "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-shift-hidden",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "shift",
+  "property": "hidden",
+  "property_type": "Check",
+  "value": "1",
+  "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-half_day-hidden",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "half_day",
+  "property": "hidden",
+  "property_type": "Check",
+  "value": "1",
+  "module": "HRMS Mexico"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Attendance Request-include_holidays-hidden",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Attendance Request",
+  "field_name": "include_holidays",
+  "property": "hidden",
+  "property_type": "Check",
+  "value": "1",
+  "module": "HRMS Mexico"
  }
 ]

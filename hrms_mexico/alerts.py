@@ -52,6 +52,7 @@ import frappe
 from frappe.utils import add_to_date, get_datetime, get_time, getdate, now_datetime
 
 from hrms_mexico.hrms_mexico.doctype.mx_attendance_summary.mx_attendance_summary import MXAttendanceSummary
+from hrms_mexico.recognition import MX_REGULARIZATION_REASONS
 
 # Ventana de búsqueda de incidencias recientes. 14 días (antes 3) para tolerar interrupciones del
 # scheduler sin perder jornadas abiertas: el dedup por marcaje (`MX Attendance Alert` único) y el
@@ -541,7 +542,8 @@ def _find_open_journeys(as_of):
 
 
 def _is_regularized(employee, date):
-	"""¿Existe un Attendance Request MX aprobado que cubra la fecha?"""
+	"""¿Existe un Attendance Request MX aprobado que cubra la fecha? MX = el motivo nativo `reason` es uno
+	de los motivos de incidencia MX (ya no un Custom Field de categoría)."""
 	return bool(
 		frappe.db.exists(
 			"Attendance Request",
@@ -550,7 +552,7 @@ def _is_regularized(employee, date):
 				"docstatus": 1,
 				"from_date": ("<=", date),
 				"to_date": (">=", date),
-				"custom_mx_categoria": ("is", "set"),
+				"reason": ("in", list(MX_REGULARIZATION_REASONS)),
 			},
 		)
 	)
