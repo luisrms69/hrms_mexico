@@ -31,7 +31,12 @@
   "horas_escalamiento",
   "column_break_esc",
   "escalar_usuario_adicional",
-  "usuario_escalamiento"
+  "usuario_escalamiento",
+  "section_ausencia",
+  "aviso_ausencia_activa",
+  "ausencia_notificar_empleado",
+  "ausencia_escalamiento_activo",
+  "plantilla_ausencia"
  ],
  "fields": [
   {
@@ -209,6 +214,42 @@
    "label": "Usuario adicional (escalamiento)",
    "mandatory_depends_on": "eval:doc.escalamiento_activo && doc.escalar_usuario_adicional",
    "options": "User"
+  },
+  {
+   "fieldname": "section_ausencia",
+   "fieldtype": "Section Break",
+   "label": "Avisos de ausencia total"
+  },
+  {
+   "default": "0",
+   "description": "Activa el aviso de ausencia total (día laborable con turno y sin ningún marcaje; usa la Attendance nativa status=Absent). Independiente de las demás alertas.",
+   "fieldname": "aviso_ausencia_activa",
+   "fieldtype": "Check",
+   "label": "Aviso de ausencia total activo"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.aviso_ausencia_activa",
+   "description": "Incluir al empleado ausente como destinatario (además del responsable de RR. HH.). El responsable de RR. HH. siempre recibe; el supervisor según 'Notificar al supervisor'.",
+   "fieldname": "ausencia_notificar_empleado",
+   "fieldtype": "Check",
+   "label": "Notificar también al empleado ausente"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.aviso_ausencia_activa",
+   "description": "Escala el aviso de ausencia si no se atiende (reutiliza 'Horas para escalar' y el usuario de escalamiento). Independiente del escalamiento de jornada abierta.",
+   "fieldname": "ausencia_escalamiento_activo",
+   "fieldtype": "Check",
+   "label": "Escalamiento de ausencia activo"
+  },
+  {
+   "depends_on": "eval:doc.aviso_ausencia_activa",
+   "description": "Email Template para el aviso de ausencia total (dirigido a RR. HH.). Vacío = mensaje por defecto del sistema.",
+   "fieldname": "plantilla_ausencia",
+   "fieldtype": "Link",
+   "label": "Plantilla — ausencia total",
+   "options": "Email Template"
   }
  ],
  "links": [],

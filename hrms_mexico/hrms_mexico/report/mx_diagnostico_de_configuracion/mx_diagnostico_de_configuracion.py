@@ -264,7 +264,17 @@ def _tema_alertas():
 		s = frappe.db.get_value(
 			"MX Attendance Settings",
 			{"company": company},
-			["name", "alerta_activa", "responsable_rrhh", "plantilla_aviso", "plantilla_escalamiento"],
+			[
+				"name",
+				"alerta_activa",
+				"responsable_rrhh",
+				"plantilla_aviso",
+				"plantilla_escalamiento",
+				"aviso_ausencia_activa",
+				"ausencia_escalamiento_activo",
+				"horas_escalamiento",
+				"plantilla_ausencia",
+			],
 			as_dict=True,
 		)
 		donde = _("MX Attendance Settings — {0}").format(company)
@@ -306,8 +316,64 @@ def _tema_alertas():
 					donde,
 				)
 			)
+		# Aviso de AUSENCIA TOTAL (independiente de las demás alertas; apagado por defecto).
+		if s.aviso_ausencia_activa and not s.responsable_rrhh:
+			out.append(
+				_f(
+					T,
+					"error",
+					_("Empresa «{0}»: aviso de ausencia total activo SIN responsable de RR. HH.").format(
+						company
+					),
+					_(
+						"Con el aviso de ausencia activo pero sin responsable, no se prepara ni envía ninguno."
+					),
+					_("Asignar «Responsable de RR. HH.» o desactivar «Aviso de ausencia total activo»."),
+					donde,
+				)
+			)
+		elif s.aviso_ausencia_activa:
+			out.append(
+				_f(
+					T,
+					"ok",
+					_("Empresa «{0}»: aviso de ausencia total activo con responsable.").format(company),
+					donde=donde,
+				)
+			)
+			# Escalamiento de ausencia activo pero sin horas para escalar → incompleto.
+			if s.ausencia_escalamiento_activo and not s.horas_escalamiento:
+				out.append(
+					_f(
+						T,
+						"incompleto",
+						_("Empresa «{0}»: escalamiento de ausencia activo sin «Horas para escalar».").format(
+							company
+						),
+						_("El escalamiento no se dispararía por falta del umbral de horas."),
+						_("Fijar «Horas para escalar» (> 0) o desactivar el escalamiento de ausencia."),
+						donde,
+					)
+				)
+		else:
+			out.append(
+				_f(
+					T,
+					"deshabilitado",
+					_("Empresa «{0}»: aviso de ausencia total desactivado.").format(company),
+					_("No se preparan avisos por ausencia total (día laborable con turno y sin marcaje)."),
+					_(
+						"Activar «Aviso de ausencia total activo» cuando se autorice su uso (apagado por defecto)."
+					),
+					donde,
+				)
+			)
 		# Plantillas referenciadas pero inexistentes → advertencia (usaría el mensaje por defecto).
-		for campo, tpl in (("aviso", s.plantilla_aviso), ("escalamiento", s.plantilla_escalamiento)):
+		for campo, tpl in (
+			("aviso", s.plantilla_aviso),
+			("escalamiento", s.plantilla_escalamiento),
+			("ausencia total", s.plantilla_ausencia),
+		):
 			if tpl and not frappe.db.exists("Email Template", tpl):
 				out.append(
 					_f(
