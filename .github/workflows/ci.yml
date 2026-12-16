@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
     name: Server
@@ -99,6 +99,17 @@ jobs:
           bench build
         env:
           CI: 'Yes'
+
+      - name: Install wkhtmltopdf (patched Qt, Frappe v16)
+        run: |
+          sudo apt-get update
+          curl -fL --retry 3 \
+            https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.jammy_amd64.deb \
+            -o /tmp/wkhtmltox.deb
+          sudo apt-get install -y /tmp/wkhtmltox.deb
+          command -v wkhtmltopdf
+          wkhtmltopdf --version
+          wkhtmltopdf --version | grep -F "with patched qt"
 
       - name: Run Tests
         working-directory: /home/runner/frappe-bench
