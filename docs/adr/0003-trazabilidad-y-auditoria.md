@@ -1,7 +1,13 @@
 # ADR-0003: Trazabilidad y auditoría
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto
+**Status:** Propuesto · **actualizado (2026-12-15)**
+
+> **Actualización (2026-12-15):** el **aprobador de una regularización** ya **no** se registra en un Custom
+> Field propio (`custom_mx_autorizador`, retirado). Se aprovecha la **trazabilidad nativa**: el `submit` del
+> `Attendance Request` (quién/cuándo) queda en `Version`/`modified_by` y, cuando hay Workflow, en su
+> historial de transiciones. La rectificación conserva su responsable interno
+> (`custom_mx_rectificado_por`). Ver [[0005-correcciones-via-attendance-request]].
 
 ## Contexto
 

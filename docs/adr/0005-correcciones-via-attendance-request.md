@@ -1,7 +1,29 @@
 # ADR-0005: Correcciones vía `Attendance Request` (una fecha por solicitud)
 
 **Fecha:** 2026-11-19
-**Status:** Propuesto · **matizado por [[0009-cierre-definitivo-no-rectificable]]**
+**Status:** Propuesto · **matizado por [[0009-cierre-definitivo-no-rectificable]]** · **simplificado (2026-12-15, MVP 21-dic)**
+
+> **Actualización (2026-12-15, MVP arranque 21-dic) — simplificación del formulario:**
+> - **Motivo = campo nativo `reason`** (no un Custom Field de categoría). Se **amplían sus opciones** por
+>   Customize Form (Property Setter `Attendance Request-reason-options`) conservando las nativas y
+>   añadiendo los motivos de incidencia MX: *Salida olvidada, Entrada olvidada, Error de marcaje, Omisión
+>   de marcaje, Otro*. Una solicitud con uno de esos motivos es una **regularización MX**
+>   (`recognition.MX_REGULARIZATION_REASONS`). Verificado compatible: `get_attendance_status` trata
+>   cualquier motivo no-WFH como *Present* (o *Half Day*); el controlador nativo **no** toca `Employee
+>   Checkin`.
+> - **`custom_mx_categoria` se retira** (deprecado oculto/`read_only`, conservado para no perder histórico);
+>   todas sus dependencias se re-clavan a `reason` (recognition, `_is_regularized`, `_is_mx_regularization`,
+>   rectificación).
+> - **Minutos reconocidos (`custom_mx_minutos_reconocidos`) se elimina del diseño** (deprecado oculto, sin
+>   pérdida de histórico). El MVP reconoce la **jornada PROGRAMADA del turno** (completa, o **media** con el
+>   `half_day` nativo), derivada vía `get_employee_shift`. Mantiene la **regla de sustitución (R3)** sin
+>   falsear marcajes. *Pendiente post-MVP:* reconocimiento parcial minuto-a-minuto si se requiere.
+> - **Autorizador (`custom_mx_autorizador`) se elimina**; el aprobador queda en la **trazabilidad nativa**
+>   del Workflow / `Version` (ver [[0003-trazabilidad-y-auditoria]]).
+> - **Explicación (`explanation` nativo) obligatoria** en regularizaciones MX (validación en servidor, sin
+>   Property Setter). **Evidencia** = Custom Field `Attach` opcional (en PWA, adjunto nativo).
+> - **Rectificación** (`custom_mx_rectifica_a`/`custom_mx_rectificado_por`) se conserva **interna** (oculta),
+>   fuera de la interfaz operativa del empleado.
 
 > **Actualización (2026-11-29, ADR-0009):** el `cancel`/`amend` de `Attendance` contemplado en **R4**
 > (extras por salida omitida) **no aplica a periodos cerrados**: un periodo confirmado es inmutable.

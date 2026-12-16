@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Consultoria en Negocios y Aplicaciones and contributors
 # For license information, please see license.txt
 
-"""Alertas de asistencia MX — salida olvidada (F01) y llegada tarde.
+"""Alertas de asistencia MX — salida olvidada (F01), llegada tarde, ausencia total y omisión de entrada.
 
 **Canal:** correo electrónico nativo de Frappe (`frappe.sendmail`, `now=False`), que **prepara** la fila
 en `Email Queue` (verificable) y respeta el bloqueo de envío (`mute_emails`): bajo bloqueo la fila queda
@@ -19,6 +19,23 @@ Un único aviso por marcaje (sin escalamiento); mismos destinatarios que el avis
 **llegada tarde** (hay marcaje de entrada tardío) de **falta de entrada** (sin marcaje), que **no** se
 implementa en esta etapa por requerir una definición funcional distinta.
 
+**Ausencia total:** consume la asistencia **nativa** (`Attendance` con `status="Absent"`, `docstatus=1`),
+que la auto-asistencia nativa crea en días laborables con turno y **sin ningún marcaje**, respetando
+festivos (no se marca) y permisos (quedan "On Leave"). No re-deriva turnos/descansos/festivos: delega en
+el nativo. Avisa a RR. HH. (y, opcional, supervisor/usuario adicional/empleado), con escalamiento
+opcional. Dedup por **clave natural** empleado+fecha+turno, que sobrevive a la cancelación/regeneración
+de la `Attendance`. Independiente de las demás alertas (`aviso_ausencia_activa`).
+
+**Omisión de entrada:** aviso **intra-día** cuando el **inicio de turno + tolerancia** (configurable,
+`omision_tolerancia_minutos`, independiente de la llegada tarde) ya pasó y el empleado **no** ha registrado
+entrada. Enumera turnos con la API nativa (`get_assigned_employees`/`get_employee_shift`), excluye festivos
+(`should_mark_attendance`), descansos (sin turno), permisos aprobados y regularizaciones. **No** crea
+marcajes. Dedup por clave natural con sellos **independientes** de la ausencia
+(`omision_entrada_avisada_el`); si el empleado marca su entrada deja de ser candidato (el escalamiento no
+continúa). Distinta de la **llegada tarde** (sí hubo marcaje) y de la **ausencia total** (fin de día). La
+omisión y la ausencia pueden generarse el mismo día (incidencias distintas). Apagada por defecto
+(`aviso_omision_entrada_activa`).
+
 Dedup/escalamiento: control estructurado **`MX Attendance Alert`** (una fila por marcaje, `employee_checkin`
 único). La unicidad a nivel BD + un bloqueo `for_update` serializan corridas concurrentes; el **envío y el
 sello van en la MISMA transacción del job**, así que una interrupción antes del commit revierte ambos
@@ -29,12 +46,13 @@ Respeta turnos nocturnos (usa el `shift_end` real), descansos / jornadas sin tur
 se evalúan) y jornadas aún dentro de turno (todavía no vence la tolerancia).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import frappe
-from frappe.utils import add_to_date, get_datetime, now_datetime
+from frappe.utils import add_to_date, get_datetime, get_time, getdate, now_datetime
 
 from hrms_mexico.hrms_mexico.doctype.mx_attendance_summary.mx_attendance_summary import MXAttendanceSummary
+from hrms_mexico.recognition import MX_REGULARIZATION_REASONS
 
 # Ventana de búsqueda de incidencias recientes. 14 días (antes 3) para tolerar interrupciones del
 # scheduler sin perder jornadas abiertas: el dedup por marcaje (`MX Attendance Alert` único) y el
@@ -52,7 +70,12 @@ _DEFAULT_TEMPLATES = {
 	"turno_siguiente": "MX Aviso Jornada Abierta",  # reutiliza la plantilla de aviso
 	"llegada_tarde": None,  # opcional: settings.plantilla_llegada_tarde; si no, mensaje por defecto
 	"atrasada": None,  # opcional: settings.plantilla_historica; si no, mensaje por defecto (RR. HH.)
+	"ausencia": None,  # opcional: settings.plantilla_ausencia; si no, mensaje por defecto (RR. HH.)
+	"omision": None,  # opcional: settings.plantilla_omision; si no, mensaje por defecto
 }
+# Ventana (días) de la omisión de entrada: nudge intra-día; una ventana corta evita re-avisar días
+# ya elapsados (eso lo cubre la ausencia total). El dedup por clave natural impide repetir.
+_MISSING_LOOKBACK_DAYS = 1
 
 
 def check_open_journeys(as_of=None):
@@ -196,6 +219,279 @@ def _process_late_arrival(settings, inc, as_of):
 	frappe.db.set_value("MX Attendance Alert", alert.name, "llegada_tarde_aviso_el", as_of)
 
 
+def check_total_absences(as_of=None):
+	"""Entrada del scheduler (cada 5 min). Avisa a RR. HH. por **ausencia total** por empresa.
+
+	Reutiliza la detección **nativa**: consume `Attendance` con `status="Absent"` y `docstatus=1`, que la
+	auto-asistencia nativa (`process_auto_attendance`) crea solo en días laborables, con turno asignado,
+	**sin ningún marcaje**, respetando festivos (no se marca) y permisos (quedan "On Leave", no "Absent").
+	No re-deriva turnos/descansos/festivos: delega en el nativo. Dedup por **clave natural**
+	empleado+fecha+turno (sobrevive a cancelación/regeneración de la Attendance). Independiente de las demás
+	alertas (`aviso_ausencia_activa`). Escalamiento opcional reutilizando 'Horas para escalar'."""
+	as_of = get_datetime(as_of or now_datetime())
+	cache: dict = {}
+	for inc in _find_total_absences(as_of):
+		if _is_regularized(inc["employee"], inc["date"]):
+			continue  # regularizada (Attendance Request MX aprobado) → no se avisa
+		settings = _settings_for(inc["company"], cache)
+		if settings is None or not settings.aviso_ausencia_activa or not settings.responsable_rrhh:
+			continue
+		_process_absence(settings, inc, as_of)
+
+
+def _find_total_absences(as_of):
+	"""Ausencias totales recientes = `Attendance` nativa status=Absent (docstatus=1) dentro de la ventana."""
+	start = add_to_date(as_of, days=-_LOOKBACK_DAYS)
+	rows = frappe.get_all(
+		"Attendance",
+		filters={
+			"status": "Absent",
+			"docstatus": 1,
+			"attendance_date": ("between", [start, as_of]),
+		},
+		fields=["name", "employee", "attendance_date", "shift", "company"],
+	)
+	company_of: dict = {}
+	out = []
+	for a in rows:
+		company = a.company
+		if not company:
+			if a.employee not in company_of:
+				company_of[a.employee] = frappe.db.get_value("Employee", a.employee, "company")
+			company = company_of[a.employee]
+		out.append(
+			{
+				"employee": a.employee,
+				"company": company,
+				"date": a.attendance_date,
+				"shift": a.shift or None,
+				"attendance": a.name,
+			}
+		)
+	return out
+
+
+def _get_or_create_absence_alert(inc):
+	"""Control idempotente de la ausencia por **clave natural** (employee+attendance_date+shift). A
+	diferencia de F01, no hay `employee_checkin`; el dedup es por la terna, de modo que la cancelación y
+	regeneración de la `Attendance` nativa no re-avisa."""
+	key = {"employee": inc["employee"], "attendance_date": inc["date"], "shift": inc["shift"]}
+	name = frappe.db.exists("MX Attendance Alert", key)
+	if name:
+		return frappe.get_doc("MX Attendance Alert", name)
+	try:
+		return frappe.get_doc(
+			{"doctype": "MX Attendance Alert", **key, "attendance": inc["attendance"]}
+		).insert(ignore_permissions=True)
+	except frappe.exceptions.DuplicateEntryError:
+		return frappe.get_doc("MX Attendance Alert", key)
+
+
+def _recipients_ausencia(settings, employee):
+	"""RR. HH. (siempre) + supervisor (si se activó y hay Reports To) + usuario adicional (si se activó) +
+	empleado ausente (solo si `ausencia_notificar_empleado`). Dedup por usuario."""
+	users = {settings.responsable_rrhh}
+	if settings.notificar_supervisor:
+		supervisor = frappe.db.get_value("Employee", employee, "reports_to")
+		if supervisor:
+			users.add(_employee_user(supervisor))
+	if settings.notificar_usuario_adicional:
+		users.add(settings.usuario_adicional or None)
+	if settings.ausencia_notificar_empleado:
+		users.add(_employee_user(employee))
+	return [u for u in users if u]
+
+
+def _process_absence(settings, inc, as_of):
+	"""Aviso de ausencia (idempotente por clave natural) + escalamiento opcional. Envío y sello en la
+	MISMA transacción del job: una interrupción antes del commit revierte ambos y el ciclo reintenta."""
+	alert = _get_or_create_absence_alert(inc)
+	state = frappe.db.get_value(
+		"MX Attendance Alert",
+		alert.name,
+		["ausencia_avisada_el", "ausencia_escalamiento_el"],
+		as_dict=True,
+		for_update=True,
+	)
+	template = settings.plantilla_ausencia or _DEFAULT_TEMPLATES["ausencia"]
+	if not state.ausencia_avisada_el:
+		recipients = _recipients_ausencia(settings, inc["employee"])
+		if not recipients:
+			return
+		subject, message = _render_message(template, inc, kind="ausencia")
+		_send_alert(recipients, subject, message, inc["attendance"], ref_doctype="Attendance")
+		frappe.db.set_value("MX Attendance Alert", alert.name, "ausencia_avisada_el", as_of)
+		return
+	# Escalamiento opcional: solo si sigue sin atenderse tras 'Horas para escalar', una sola vez.
+	if not settings.ausencia_escalamiento_activo or state.ausencia_escalamiento_el:
+		return
+	escalate_at = get_datetime(state.ausencia_avisada_el) + timedelta(
+		hours=int(settings.horas_escalamiento or 0)
+	)
+	if as_of < escalate_at:
+		return
+	recipients = _recipients_escalation(settings)
+	if not recipients:
+		return
+	subject, message = _render_message(template, inc, kind="ausencia")
+	_send_alert(recipients, subject, message, inc["attendance"], ref_doctype="Attendance")
+	frappe.db.set_value("MX Attendance Alert", alert.name, "ausencia_escalamiento_el", as_of)
+
+
+def check_missing_entries(as_of=None):
+	"""Entrada del scheduler (cada 5 min). Avisa por **omisión de entrada** por empresa.
+
+	Omisión = día laborable con turno asignado en el que el **inicio de turno + tolerancia** ya pasó y el
+	empleado **no ha registrado ninguna entrada**. Es un aviso **intra-día** (el empleado aún puede marcar):
+	distinto de la **llegada tarde** (sí hubo marcaje) y de la **ausencia total** (fin de día, vía
+	`Attendance=Absent`). Reutiliza la API **nativa** para enumerar turnos (`get_assigned_employees`),
+	resolver horarios (`get_employee_shift`, respeta nocturnos) y excluir festivos
+	(`should_mark_attendance`); excluye además descansos (sin turno), permisos aprobados y regularizaciones.
+	**No** crea marcajes ni altera nada nativo. Dedup por clave natural empleado+fecha+turno, con sellos
+	**independientes** de la ausencia (`omision_entrada_avisada_el`). Si el empleado registra su entrada,
+	deja de ser candidato → el escalamiento no continúa. Apagada por defecto (`aviso_omision_entrada_activa`)."""
+	as_of = get_datetime(as_of or now_datetime())
+	cache: dict = {}
+	for inc in _find_missing_entries(as_of):
+		settings = _settings_for(inc["company"], cache)
+		if settings is None or not settings.aviso_omision_entrada_activa or not settings.responsable_rrhh:
+			continue
+		cutoff = get_datetime(inc["shift_start"]) + timedelta(
+			minutes=int(settings.omision_tolerancia_minutos or 0)
+		)
+		if as_of < cutoff:
+			continue  # aún dentro de la tolerancia de omisión
+		_process_missing_entry(settings, inc, as_of)
+
+
+def _find_missing_entries(as_of):
+	"""Candidatos de omisión: (empleado, día, turno) con turno asignado, sin entrada registrada, excluyendo
+	festivos (nativo), descansos (sin turno), permisos y regularizaciones. Devuelve shift_start/shift_end
+	reales (nativos). La tolerancia por empresa se aplica en `check_missing_entries` (no aquí)."""
+	from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
+
+	days = []
+	d = getdate(add_to_date(as_of, days=-_MISSING_LOOKBACK_DAYS))
+	last = getdate(as_of)
+	while d <= last:
+		days.append(d)
+		d = getdate(add_to_date(d, days=1))
+
+	company_of: dict = {}
+	seen: set = set()
+	out = []
+	for st_name in frappe.get_all("Shift Type", pluck="name"):
+		st = frappe.get_cached_doc("Shift Type", st_name)
+		start_time = get_time(st.start_time)
+		for day in days:
+			# Empleados asignados a este turno ese día (Shift Assignment vigente + turno por defecto).
+			for emp in st.get_assigned_employees(day, consider_default_shift=True):
+				key = (emp, day)
+				if key in seen:
+					continue  # un empleado tiene un solo turno efectivo por día
+				# Resolver el turno REAL del empleado ese día (confirma asignación y da horarios nativos).
+				probe = datetime.combine(day, start_time) + timedelta(minutes=1)
+				sd = get_employee_shift(emp, probe, consider_default_shift=True)
+				if not sd or not sd.get("shift_type") or sd.shift_type.name != st.name:
+					continue  # ese día su turno efectivo es otro (o descanso)
+				start_dt = sd.get("start_datetime")
+				end_dt = sd.get("end_datetime")
+				if not start_dt:
+					continue
+				seen.add(key)
+				if not st.should_mark_attendance(emp, str(day)):
+					continue  # festivo (exclusión nativa)
+				if _is_regularized(emp, day) or _on_approved_leave(emp, day):
+					continue  # permiso aprobado / regularización MX
+				# ¿Ya registró entrada? Cualquier marcaje dentro de la ventana del turno = NO es omisión.
+				if frappe.db.exists(
+					"Employee Checkin",
+					{"employee": emp, "time": ("between", [sd.get("actual_start") or start_dt, end_dt])},
+				):
+					continue
+				if emp not in company_of:
+					company_of[emp] = frappe.db.get_value("Employee", emp, "company")
+				out.append(
+					{
+						"employee": emp,
+						"company": company_of[emp],
+						"date": day,
+						"shift": st.name,
+						"shift_start": start_dt,
+						"shift_end": end_dt,
+						"attendance": None,
+					}
+				)
+	return out
+
+
+def _on_approved_leave(employee, date):
+	"""¿Permiso (Leave Application) aprobado y confirmado que cubre la fecha?"""
+	return bool(
+		frappe.db.exists(
+			"Leave Application",
+			{
+				"employee": employee,
+				"docstatus": 1,
+				"status": "Approved",
+				"from_date": ("<=", date),
+				"to_date": (">=", date),
+			},
+		)
+	)
+
+
+def _recipients_omision(settings, employee):
+	"""RR. HH. (siempre) + supervisor (si se activó y hay Reports To) + usuario adicional (si se activó) +
+	empleado (solo si `omision_notificar_empleado`). Dedup por usuario."""
+	users = {settings.responsable_rrhh}
+	if settings.notificar_supervisor:
+		supervisor = frappe.db.get_value("Employee", employee, "reports_to")
+		if supervisor:
+			users.add(_employee_user(supervisor))
+	if settings.notificar_usuario_adicional:
+		users.add(settings.usuario_adicional or None)
+	if settings.omision_notificar_empleado:
+		users.add(_employee_user(employee))
+	return [u for u in users if u]
+
+
+def _process_missing_entry(settings, inc, as_of):
+	"""Aviso de omisión (idempotente por clave natural, sello independiente de la ausencia) + escalamiento
+	opcional. Envío y sello en la MISMA transacción del job. El escalamiento no continúa si el empleado dejó
+	de ser candidato (registró entrada): `_find_missing_entries` ya no lo devuelve."""
+	alert = _get_or_create_absence_alert(inc)
+	state = frappe.db.get_value(
+		"MX Attendance Alert",
+		alert.name,
+		["omision_entrada_avisada_el", "omision_escalamiento_el"],
+		as_dict=True,
+		for_update=True,
+	)
+	template = settings.plantilla_omision or _DEFAULT_TEMPLATES["omision"]
+	if not state.omision_entrada_avisada_el:
+		recipients = _recipients_omision(settings, inc["employee"])
+		if not recipients:
+			return
+		subject, message = _render_message(template, inc, kind="omision")
+		_send_alert(recipients, subject, message, inc["employee"], ref_doctype="Employee")
+		frappe.db.set_value("MX Attendance Alert", alert.name, "omision_entrada_avisada_el", as_of)
+		return
+	if not settings.omision_escalamiento_activo or state.omision_escalamiento_el:
+		return
+	escalate_at = get_datetime(state.omision_entrada_avisada_el) + timedelta(
+		hours=int(settings.horas_escalamiento or 0)
+	)
+	if as_of < escalate_at:
+		return
+	recipients = _recipients_escalation(settings)
+	if not recipients:
+		return
+	subject, message = _render_message(template, inc, kind="omision")
+	_send_alert(recipients, subject, message, inc["employee"], ref_doctype="Employee")
+	frappe.db.set_value("MX Attendance Alert", alert.name, "omision_escalamiento_el", as_of)
+
+
 def _settings_for(company, cache):
 	"""Configuración de alertas de la empresa (una por empresa) o ``None`` si no existe."""
 	if company not in cache:
@@ -246,7 +542,8 @@ def _find_open_journeys(as_of):
 
 
 def _is_regularized(employee, date):
-	"""¿Existe un Attendance Request MX aprobado que cubra la fecha?"""
+	"""¿Existe un Attendance Request MX aprobado que cubra la fecha? MX = el motivo nativo `reason` es uno
+	de los motivos de incidencia MX (ya no un Custom Field de categoría)."""
 	return bool(
 		frappe.db.exists(
 			"Attendance Request",
@@ -255,7 +552,7 @@ def _is_regularized(employee, date):
 				"docstatus": 1,
 				"from_date": ("<=", date),
 				"to_date": (">=", date),
-				"custom_mx_categoria": ("is", "set"),
+				"reason": ("in", list(MX_REGULARIZATION_REASONS)),
 			},
 		)
 	)
@@ -406,7 +703,9 @@ def _process_backlog(settings, journey, as_of):
 
 def _get_or_create_alert(checkin):
 	"""Devuelve (creando si hace falta) el control de la incidencia. El índice único por `employee_checkin`
-	garantiza una sola fila incluso con corridas concurrentes."""
+	garantiza una sola fila incluso con corridas concurrentes. (Con `autoname=hash`, un duplicado de
+	`employee_checkin` lo rechaza el índice único de columna → `UniqueValidationError`, no un choque de
+	nombre; se captura y se reutiliza la fila existente.)"""
 	name = frappe.db.exists("MX Attendance Alert", {"employee_checkin": checkin})
 	if name:
 		return frappe.get_doc("MX Attendance Alert", name)
@@ -414,7 +713,7 @@ def _get_or_create_alert(checkin):
 		return frappe.get_doc({"doctype": "MX Attendance Alert", "employee_checkin": checkin}).insert(
 			ignore_permissions=True
 		)
-	except frappe.exceptions.DuplicateEntryError:
+	except frappe.exceptions.DuplicateEntryError, frappe.exceptions.UniqueValidationError:
 		# Otra corrida concurrente la creó primero: reusar esa fila.
 		return frappe.get_doc("MX Attendance Alert", {"employee_checkin": checkin})
 
@@ -461,6 +760,14 @@ def _context(journey, kind):
 		motivo = frappe._(
 			"Jornada abierta detectada de forma tardía (registro para RR. HH.; no es un aviso urgente)."
 		)
+	elif kind == "ausencia":
+		motivo = frappe._(
+			"Día laborable con turno asignado y SIN ningún marcaje (ausencia total según la asistencia nativa)."
+		)
+	elif kind == "omision":
+		motivo = frappe._(
+			"Inicio de turno + tolerancia superado y SIN registro de entrada (omisión de entrada; aún puede marcar)."
+		)
 	else:
 		motivo = frappe._("Entrada registrada sin salida tras el fin del turno.")
 	return {
@@ -472,12 +779,15 @@ def _context(journey, kind):
 		"shift": journey.get("shift"),
 		"shift_end": journey.get("shift_end"),
 		"shift_start": journey.get("shift_start"),
+		"fecha": journey.get("date"),
 		"motivo": motivo,
 		"instruccion": frappe._(
 			"Verifique su marcaje o solicite una regularización mediante Attendance Request."
 		),
 		"es_escalamiento": kind == "escalamiento",
 		"es_llegada_tarde": kind == "llegada_tarde",
+		"es_ausencia": kind == "ausencia",
+		"es_omision": kind == "omision",
 	}
 
 
@@ -511,6 +821,37 @@ def _fallback(ctx, kind):
 			ctx.get("in_time"),
 			ctx.get("shift") or "-",
 			ctx.get("shift_end"),
+		)
+		return subject, message
+	if kind == "ausencia":
+		titulo = frappe._("Ausencia total: día laborable sin ningún marcaje")
+		subject = f"{titulo} — {ctx.get('employee_name') or ''}"
+		message = frappe._(
+			"Aviso a RR. HH. Empleado: {0} ({1}). Empresa: {2}. Fecha: {3}. Turno: {4}. "
+			"El día tiene turno asignado y NO se registró ningún marcaje (asistencia nativa = Ausente). "
+			"Revise y regularice mediante Attendance Request si corresponde."
+		).format(
+			ctx.get("employee_name"),
+			ctx.get("employee_number") or "-",
+			ctx.get("company"),
+			ctx.get("fecha"),
+			ctx.get("shift") or "-",
+		)
+		return subject, message
+	if kind == "omision":
+		titulo = frappe._("Omisión de entrada: turno iniciado sin registro de entrada")
+		subject = f"{titulo} — {ctx.get('employee_name') or ''}"
+		message = frappe._(
+			"Empleado: {0} ({1}). Empresa: {2}. Fecha: {3}. Turno: {4}, inicio esperado: {5}. "
+			"Ya pasó el inicio del turno más la tolerancia y no se registró la entrada. {6}"
+		).format(
+			ctx.get("employee_name"),
+			ctx.get("employee_number") or "-",
+			ctx.get("company"),
+			ctx.get("fecha"),
+			ctx.get("shift") or "-",
+			ctx.get("shift_start"),
+			ctx.get("instruccion"),
 		)
 		return subject, message
 	if kind == "escalamiento":
@@ -560,13 +901,14 @@ def _recipients_escalation(settings):
 	return [u for u in users if u]
 
 
-def _deliver_email(recipients, subject, message, checkin):
+def _deliver_email(recipients, subject, message, ref, ref_doctype="Employee Checkin"):
 	"""Punto ÚNICO de envío — correo nativo de Frappe.
 
 	`now=False` **prepara** la fila en `Email Queue` (verificable: destinatarios, asunto, estado) y
 	**respeta el bloqueo de envío** (`mute_emails`): con el bloqueo activo la fila queda en *Not Sent*
-	y no se entrega. Se referencia al `Employee Checkin` para trazabilidad. Monkeypatcheable en tests
-	para comprobar la **preparación** sin envío real."""
+	y no se entrega. Se referencia el documento origen (`Employee Checkin` para jornada abierta / llegada
+	tarde; `Attendance` para ausencia total) para trazabilidad. Monkeypatcheable en tests para comprobar
+	la **preparación** sin envío real."""
 	recipients = [r for r in dict.fromkeys(recipients) if r]  # dedup preservando orden, sin vacíos
 	if not recipients:
 		return
@@ -574,12 +916,12 @@ def _deliver_email(recipients, subject, message, checkin):
 		recipients=recipients,
 		subject=subject,
 		message=message,
-		reference_doctype="Employee Checkin",
-		reference_name=checkin,
+		reference_doctype=ref_doctype,
+		reference_name=ref,
 		now=False,
 	)
 
 
-def _send_alert(recipients, subject, message, checkin):
+def _send_alert(recipients, subject, message, ref, ref_doctype="Employee Checkin"):
 	"""Compat: entrega por el canal de correo (`_deliver_email`)."""
-	_deliver_email(recipients, subject, message, checkin)
+	_deliver_email(recipients, subject, message, ref, ref_doctype)

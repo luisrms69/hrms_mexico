@@ -1,9 +1,9 @@
 {
  "actions": [],
  "allow_rename": 0,
- "autoname": "field:employee_checkin",
+ "autoname": "hash",
  "creation": "2026-11-23 00:00:00.000000",
- "description": "Control técnico de la alerta F01: una incidencia por marcaje (único), con sello de aviso inicial y escalamiento. No es evidencia; es estado idempotente del scheduler.",
+ "description": "Control técnico de las alertas de asistencia: una incidencia por marcaje (F01/llegada tarde/atrasada, clave `employee_checkin`) o por ausencia total (clave natural employee+attendance_date+shift). No es evidencia; es estado idempotente del scheduler.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -12,7 +12,15 @@
   "escalamiento_enviado_el",
   "aviso_turno_siguiente_el",
   "llegada_tarde_aviso_el",
-  "atrasada_informada_el"
+  "atrasada_informada_el",
+  "employee",
+  "attendance_date",
+  "shift",
+  "attendance",
+  "ausencia_avisada_el",
+  "ausencia_escalamiento_el",
+  "omision_entrada_avisada_el",
+  "omision_escalamiento_el"
  ],
  "fields": [
   {
@@ -21,8 +29,60 @@
    "in_list_view": 1,
    "label": "Marcaje (Employee Checkin)",
    "options": "Employee Checkin",
-   "reqd": 1,
    "unique": 1
+  },
+  {
+   "description": "Clave natural de la ausencia (dedup: employee+attendance_date+shift). Sobrevive a cancelación/regeneración de la Attendance nativa.",
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Empleado (ausencia)",
+   "options": "Employee"
+  },
+  {
+   "fieldname": "attendance_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Fecha (ausencia)"
+  },
+  {
+   "fieldname": "shift",
+   "fieldtype": "Link",
+   "label": "Turno (ausencia)",
+   "options": "Shift Type"
+  },
+  {
+   "description": "Referencia a la Attendance nativa (status=Absent) que originó el aviso; solo informativa (la dedup es por clave natural).",
+   "fieldname": "attendance",
+   "fieldtype": "Link",
+   "label": "Attendance (ausencia)",
+   "options": "Attendance"
+  },
+  {
+   "fieldname": "ausencia_avisada_el",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Ausencia total informada el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ausencia_escalamiento_el",
+   "fieldtype": "Datetime",
+   "label": "Ausencia — escalamiento enviado el",
+   "read_only": 1
+  },
+  {
+   "description": "Sello de dedup del aviso de omisión de entrada (independiente de la ausencia; misma clave natural employee+attendance_date+shift).",
+   "fieldname": "omision_entrada_avisada_el",
+   "fieldtype": "Datetime",
+   "label": "Omisión de entrada informada el",
+   "read_only": 1
+  },
+  {
+   "fieldname": "omision_escalamiento_el",
+   "fieldtype": "Datetime",
+   "label": "Omisión de entrada — escalamiento enviado el",
+   "read_only": 1
   },
   {
    "fieldname": "aviso_enviado_el",

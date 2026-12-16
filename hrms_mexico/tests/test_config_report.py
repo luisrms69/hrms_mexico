@@ -85,3 +85,89 @@ class TestConfigReport(IntegrationTestCase):
 		_c, _d, _m, summary = self._run()
 		general = next(s for s in summary if s["label"] == "Estado general")
 		self.assertIn(general["value"], ("No puede operar", "Opera con observaciones", "Listo para operar"))
+
+	# ---------------------------------------------------------------- aviso de ausencia total
+	def _company(self):
+		return frappe.db.get_value("Company", {}, "name")
+
+	def _set_settings(self, **kw):
+		company = self._company()
+		name = frappe.db.exists("MX Attendance Settings", {"company": company})
+		s = (
+			frappe.get_doc("MX Attendance Settings", name)
+			if name
+			else frappe.new_doc("MX Attendance Settings")
+		)
+		s.company = company
+		# Reset de plantillas (Link) para no arrastrar referencias colgantes entre tests (sin aislamiento
+		# por rollback en este banco): otro test deja una plantilla inexistente y rompería el save aquí.
+		base = dict(
+			alerta_activa=0,
+			responsable_rrhh="Administrator",
+			aviso_ausencia_activa=0,
+			aviso_omision_entrada_activa=0,
+			plantilla_ausencia=None,
+			plantilla_omision=None,
+		)
+		base.update(kw)
+		for k, v in base.items():
+			setattr(s, k, v)
+		s.save(ignore_permissions=True)
+		frappe.clear_document_cache("MX Attendance Settings", s.name)
+		return s
+
+	def test_ausencia_desactivada_por_defecto_es_deshabilitado(self):
+		self._set_settings(aviso_ausencia_activa=0)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "ausencia total desactivado" in r["problema"]]
+		self.assertTrue(filas and all("Deshabilitado" in r["estado"] for r in filas))
+
+	def test_ausencia_activa_sin_responsable_es_error(self):
+		# `responsable_rrhh` es obligatorio: se guarda con responsable y luego se vacía por db (como F01).
+		s = self._set_settings(aviso_ausencia_activa=1)
+		frappe.db.set_value("MX Attendance Settings", s.name, "responsable_rrhh", None)
+		frappe.clear_document_cache("MX Attendance Settings", s.name)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "ausencia total activo SIN responsable" in r["problema"]]
+		self.assertTrue(filas and any("Error" in r["estado"] for r in filas))
+
+	def test_ausencia_escalamiento_incompleto(self):
+		self._set_settings(aviso_ausencia_activa=1, ausencia_escalamiento_activo=1, horas_escalamiento=0)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "escalamiento de ausencia activo sin" in r["problema"]]
+		self.assertTrue(filas and any("Incompleto" in r["estado"] for r in filas))
+
+	def test_ausencia_plantilla_inexistente_es_advertencia(self):
+		# Referencia colgante (plantilla borrada tras asignarse): se simula por db para evitar la
+		# validación del Link al guardar.
+		s = self._set_settings(aviso_ausencia_activa=1)
+		frappe.db.set_value(
+			"MX Attendance Settings", s.name, "plantilla_ausencia", "MX Plantilla Inexistente QA"
+		)
+		frappe.clear_document_cache("MX Attendance Settings", s.name)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "plantilla de ausencia total" in r["problema"]]
+		self.assertTrue(filas and any("Advertencia" in r["estado"] for r in filas))
+
+	# ---------------------------------------------------------------- aviso de omisión de entrada
+	def test_omision_desactivada_por_defecto_es_deshabilitado(self):
+		self._set_settings(aviso_omision_entrada_activa=0)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "omisión de entrada desactivado" in r["problema"]]
+		self.assertTrue(filas and all("Deshabilitado" in r["estado"] for r in filas))
+
+	def test_omision_activa_sin_responsable_es_error(self):
+		s = self._set_settings(aviso_omision_entrada_activa=1)
+		frappe.db.set_value("MX Attendance Settings", s.name, "responsable_rrhh", None)
+		frappe.clear_document_cache("MX Attendance Settings", s.name)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "omisión de entrada activo SIN responsable" in r["problema"]]
+		self.assertTrue(filas and any("Error" in r["estado"] for r in filas))
+
+	def test_omision_escalamiento_incompleto(self):
+		self._set_settings(
+			aviso_omision_entrada_activa=1, omision_escalamiento_activo=1, horas_escalamiento=0
+		)
+		_c, data, _m, _s = self._run()
+		filas = [r for r in data if "escalamiento de omisión activo sin" in r["problema"]]
+		self.assertTrue(filas and any("Incompleto" in r["estado"] for r in filas))

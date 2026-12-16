@@ -184,6 +184,16 @@ fixtures = [
 					"Employee Checkin-employee-set_only_once",
 					"Employee Checkin-time-set_only_once",
 					"Employee Checkin-log_type-set_only_once",
+					# Motivo de incidencia MX: amplía las opciones del `reason` nativo (Customize Form),
+					# conservando las nativas.
+					"Attendance Request-reason-options",
+					# Simplificación del formulario (MVP 21-dic): renombra la fecha y oculta campos que el
+					# empleado no captura (se autocompletan en servidor). Ver overrides.attendance_request.
+					"Attendance Request-from_date-label",
+					"Attendance Request-to_date-hidden",
+					"Attendance Request-shift-hidden",
+					"Attendance Request-half_day-hidden",
+					"Attendance Request-include_holidays-hidden",
 				],
 			]
 		],
@@ -232,6 +242,7 @@ doc_events = {
 		"on_trash": "hrms_mexico.overrides.employee_checkin.block_delete",
 	},
 	"Attendance Request": {
+		"before_validate": "hrms_mexico.overrides.attendance_request.before_validate",
 		"validate": "hrms_mexico.overrides.attendance_request.validate",
 		"before_submit": "hrms_mexico.overrides.attendance_request.before_submit",
 	},
@@ -276,11 +287,13 @@ override_whitelisted_methods = {
 
 # F01 (Etapa 3) — alertas por jornada abierta (salida olvidada). Cada hora.
 scheduler_events = {
-	# Incidencias de asistencia (salida olvidada F01 + llegada tarde) cada 5 minutos.
+	# Incidencias de asistencia (F01 + llegada tarde + ausencia total + omisión de entrada) cada 5 minutos.
 	"cron": {
 		"*/5 * * * *": [
 			"hrms_mexico.alerts.check_open_journeys",
 			"hrms_mexico.alerts.check_late_arrivals",
+			"hrms_mexico.alerts.check_total_absences",
+			"hrms_mexico.alerts.check_missing_entries",
 		],
 	},
 }

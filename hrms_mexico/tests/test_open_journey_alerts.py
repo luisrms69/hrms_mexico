@@ -300,10 +300,9 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 				"company": self.company,
 				"from_date": D,
 				"to_date": D,
-				"reason": "On Duty",
+				"reason": "Salida olvidada",
 				"include_holidays": 1,
-				"custom_mx_categoria": "Salida olvidada",
-				"custom_mx_minutos_reconocidos": 480,
+				"explanation": "Regularización de prueba",
 			}
 		).insert(ignore_permissions=True).submit()
 		alerts.check_open_journeys(as_of=f"{D} 20:00:00")
@@ -416,12 +415,14 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 	# ---------------------------------------------------------------- control de incidencia (dedup/concurrencia)
 	def test_unique_incidence_per_checkin(self):
 		# El índice único por marcaje garantiza una sola incidencia (base de la seguridad concurrente).
+		# Con `autoname=hash` (para soportar filas de ausencia sin `employee_checkin`), el duplicado lo
+		# rechaza el índice único de columna → `UniqueValidationError` (no un choque de nombre).
 		c = self._checkin(f"{D} 09:00:00", "IN")
 		frappe.get_doc({"doctype": "MX Attendance Alert", "employee_checkin": c}).insert(
 			ignore_permissions=True
 		)
 		dup = frappe.get_doc({"doctype": "MX Attendance Alert", "employee_checkin": c})
-		self.assertRaises(frappe.exceptions.DuplicateEntryError, dup.insert)
+		self.assertRaises(frappe.exceptions.UniqueValidationError, dup.insert)
 
 	def test_interrupted_send_is_retriable(self):
 		# Si el envío se interrumpe, el control NO queda sellado -> el siguiente ciclo reintenta sin duplicar.
@@ -579,10 +580,9 @@ class TestOpenJourneyAlerts(IntegrationTestCase):
 				"company": self.company,
 				"from_date": D,
 				"to_date": D,
-				"reason": "On Duty",
+				"reason": "Salida olvidada",
 				"include_holidays": 1,
-				"custom_mx_categoria": "Salida olvidada",
-				"custom_mx_minutos_reconocidos": 480,
+				"explanation": "Regularización de prueba",
 			}
 		).insert(ignore_permissions=True).submit()
 		alerts.check_open_journeys(as_of=self.NEXT_ASOF)

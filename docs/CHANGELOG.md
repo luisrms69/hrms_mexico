@@ -1,5 +1,31 @@
 # Changelog — hrms_mexico
 
+## [0.8.0] — 2026-12-16 — avisos de ausencia/omisión + regularización simplificada
+
+### Added
+- **Aviso de ausencia total:** detecta días laborables con turno y **sin ningún marcaje** consumiendo la
+  `Attendance` nativa `status=Absent` (respeta festivos/descansos/permisos). Avisa por correo a RR. HH.
+  (opcional empleado/supervisor/usuario adicional) con escalamiento. Dedup por clave natural
+  empleado+fecha+turno. Job scheduler `check_total_absences` (cron `*/5`). Apagado por defecto.
+- **Aviso de omisión de entrada:** aviso **intra-día** cuando el inicio de turno + tolerancia ya pasó y el
+  empleado no registró entrada (API nativa de turnos; excluye festivos/descansos/permisos). Escalamiento
+  que se detiene si el empleado marca entrada. Job `check_missing_entries` (cron `*/5`). Apagado por defecto.
+- **MX Attendance Settings:** secciones «Avisos de ausencia total» y «Avisos de omisión de entrada» (9
+  campos nuevos). **MX Diagnóstico de Configuración** ahora detecta ambos avisos.
+
+### Changed
+- **Solicitud de Asistencia (`Attendance Request`) simplificada** para el empleado: solo **Fecha de la
+  incidencia**, **Motivo**, **Explicación** (obligatoria) y **Evidencia** (opcional, solo Desk). El
+  **Motivo** es el campo **nativo** `reason` ampliado por Customize Form (motivos de incidencia MX); se
+  ocultan y autocompletan en servidor `Hasta la fecha` (= misma fecha) y `Turno` (del día); `Medio día` e
+  `Incluir festivos` quedan fuera de captura. El **reconocimiento** de jornada usa la **jornada programada**
+  del turno (completa/media). Aprobación/aprobador por la **trazabilidad nativa** (Workflow/submit; el
+  rol Employee no puede aprobar). Sin modificar código nativo ni el mecanismo de marcajes.
+
+### Deprecated
+- Custom Fields `custom_mx_categoria`, `custom_mx_minutos_reconocidos`, `custom_mx_autorizador` sobre
+  `Attendance Request` (ocultos, conservados para no perder histórico; sin consumo en código).
+
 ## [0.7.1] — 2026-12-07 — informe histórico a RR. HH. + retiro del patch de plantillas
 
 ### Fixed
