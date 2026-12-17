@@ -4,29 +4,26 @@
 > (versiones, sitios, puertos, dependencias, identidad) vive en `CLAUDE.md`, no aquí.
 
 ## Tarea en curso
-PR de **v0.8.0** (MINOR sobre base 0.7.1) hacia `version-16` con **tres desarrollos**: aviso de **ausencia
-total**, aviso de **omisión de entrada** y **regularización simplificada** del `Attendance Request`.
-**El PR no representa autorización de despliegue.**
+PR de **v0.8.1** (PATCH sobre base 0.8.0) hacia `version-16`: **fix** del bloqueo de configuración de
+Workflow en `Attendance Request` (`to_date` oculto + obligatorio sin default). v0.8.0 (avisos de ausencia/
+omisión + regularización simplificada) ya está mergeada y liberada. **El PR no representa autorización de
+despliegue.**
 
 ## Estado
-- Rama: `feat/mx-aviso-ausencia-total` (desde `version-16`). Commits: `ae51b03` (ausencia) · `cca638d`
-  (omisión) · `cbdcc89` (regularización simplificada + docs) + bump 0.8.0.
-- **Ausencia total** (`check_total_absences`, cron `*/5`): consume `Attendance` status=Absent; dedup por
-  clave natural empleado+fecha+turno; apagado por defecto (`aviso_ausencia_activa`).
-- **Omisión de entrada** (`check_missing_entries`, cron `*/5`): intra-día, inicio de turno + tolerancia sin
-  IN; dedup con sellos propios; apagado por defecto (`aviso_omision_entrada_activa`).
-- **Regularización simplificada:** Motivo = `reason` nativo ampliado por Property Setter; ocultar/autocompletar
-  `to_date`/`shift`/`half_day`/`include_holidays`; explicación obligatoria; reconocimiento = jornada
-  programada; `custom_mx_categoria`/`minutos`/`autorizador` deprecados (ocultos, histórico preservado);
-  aprobador por trazabilidad nativa (Employee sin `submit`).
-- **Pruebas: 186/186 OK**; lint/format limpios; `bench migrate` limpio en dev y tests.
-- Prueba de permisos Employee: crea/envía a revisión, **no** puede aprobar/autoaprobarse (PermissionError).
+- Rama: `fix/mx-to-date-hidden-reqd` (desde `version-16` @ `f33c10d`). Commit `fea031d`.
+- **Causa raíz:** PS v0.8.0 ocultó `to_date` (nativo `reqd=1` sin default) → `check_hidden_and_mandatory`
+  (omitida en `migrate`, activa fuera de él) bloqueaba el meta al configurar el Workflow
+  (`HiddenAndMandatoryWithoutDefaultError`).
+- **Fix:** PS `Attendance Request-to_date-reqd = 0`; el hook `before_validate` sigue garantizando
+  `to_date = from_date`. Sin default artificial; diseño de "una sola fecha" intacto.
+- **Pruebas:** reproducido (pre-fix) y verificado (post-fix: `validate_fields_for_doctype` OK + guardado
+  efectivo de Workflow en dev). **186/186 OK**; ruff limpio; `migrate` limpio en dev y tests.
 
 ## Pendientes
 - Revisar CI del PR; tras autorización, `/ship merge` (detenerse antes del merge).
-- Despliegue: `bench migrate` (campos/Property Setters nuevos). Config manual por empresa en el inventario
-  privado (avisos apagados por defecto; `include_holidays=0` exige Holiday List).
-- Tras merge: cerrar release (tag + GitHub Release) `v0.8.0`.
+- Despliegue staging/prod: `bench migrate` sincroniza el PS `to_date-reqd`; tras ello se puede configurar
+  el Workflow «Aprobación de asistencia RRHH».
+- Tras merge: cerrar release (tag + GitHub Release) `v0.8.1`.
 
 ## Siguiente paso
 Crear el PR hacia `version-16` y verificar CI.
