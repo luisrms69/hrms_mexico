@@ -194,6 +194,10 @@ fixtures = [
 					"Attendance Request-shift-hidden",
 					"Attendance Request-half_day-hidden",
 					"Attendance Request-include_holidays-hidden",
+					# v0.8.1: `to_date` oculto NO puede ser obligatorio sin default (validación nativa
+					# `check_hidden_and_mandatory`). Se quita `reqd` del meta; el hook `before_validate`
+					# garantiza el valor (to_date = from_date). Sin default artificial.
+					"Attendance Request-to_date-reqd",
 				],
 			]
 		],
