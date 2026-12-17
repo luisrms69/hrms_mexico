@@ -1,5 +1,19 @@
 # Changelog — hrms_mexico
 
+## [0.8.1] — 2026-12-16 — fix: `to_date` oculto no puede ser obligatorio sin default
+
+### Fixed
+- **`Attendance Request` bloqueaba la configuración de Workflow** (y cualquier validación de meta fuera de
+  `migrate`) con *"Field To Date ... cannot be hidden and mandatory without default"*
+  (`HiddenAndMandatoryWithoutDefaultError`). La simplificación v0.8.0 ocultó `to_date` (Property Setter)
+  siendo un campo nativo **obligatorio sin default**; la validación nativa `check_hidden_and_mandatory`
+  (omitida en `migrate`, activa fuera de él) lo rechazaba. Se añade el Property Setter
+  `Attendance Request-to_date-reqd = 0`: `to_date` deja de ser obligatorio **a nivel de meta** (queda
+  oculto y no-obligatorio). La integridad se conserva: el hook `before_validate` sigue autocompletando
+  `to_date = from_date` (y `from_date` sigue obligatorio y visible). Sin default artificial; diseño de
+  "una sola fecha de incidencia" intacto. Aplica a instalaciones nuevas y a actualizaciones desde v0.8.0
+  vía `bench migrate` (el fixture del Property Setter se sincroniza).
+
 ## [0.8.0] — 2026-12-16 — avisos de ausencia/omisión + regularización simplificada
 
 ### Added
